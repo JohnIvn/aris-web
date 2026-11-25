@@ -28,6 +28,7 @@ import Enroll from "@/pages/Admin/Enroll";
 import OTA from "@/pages/Admin/OTA";
 import StaffDashboard from "@/pages/Staff/Dashboard";
 import Devices from "@/pages/Admin/Devices";
+import ApprovalWorkflow from "@/pages/Admin/ApprovalWorkflow";
 
 if (typeof window !== "undefined" && window.location.hash.startsWith("#/")) {
   window.history.replaceState(null, "", window.location.hash.slice(1));
@@ -148,7 +149,8 @@ export const router = createBrowserRouter([
       { index: true, Component: Dashboard },
       { path: "notifications", Component: Announcements },
       { path: "notifications/new", Component: Announcements },
-      { path: "approvals", Component: () => null },
+      { path: "approvals", Component: ApprovalWorkflow },
+      { path: "approvals/workflow", Component: ApprovalWorkflow },
       { path: "announcements", Component: Announcements },
       { path: "announcements/new", Component: Announcements },
       { path: "curriculum", Component: Curriculum },

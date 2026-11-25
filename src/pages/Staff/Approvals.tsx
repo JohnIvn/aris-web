@@ -22,24 +22,46 @@ import {
 } from "@/components/ui";
 
 // Where each support stage acts on the AR / DTR submissions routed to it:
-// Checker → Secretary → HR → Accounting.
+// Dynamically configurable with backward-compatible legacy pipeline fallback.
 
 const STAGES = ["Checker", "Secretary", "HR", "Accounting"] as const;
-type StageRole = (typeof STAGES)[number];
+type StageRole = string;
 
-/** Staff account signed in at each stage. */
-const STAGE_OWNER: Record<StageRole, string> = {
+export type ApprovalStageItem = {
+  id?: string;
+  stage_key: string;
+  label: string;
+  role_name?: string;
+  stage_order: number;
+  document_type?: "AR" | "DTR" | "ALL";
+  color?: string;
+  description?: string;
+  is_final?: boolean;
+  is_active?: boolean;
+};
+
+/** Staff account signed in at each stage (fallback names). */
+const STAGE_OWNER: Record<string, string> = {
   Checker: "Prof. R. Alonzo",
   Secretary: "L. Bautista",
   HR: "Ana Bautista",
   Accounting: "Payroll Office",
 };
 
-const STAGE_COLOR: Record<StageRole, string> = {
+const STAGE_COLOR: Record<string, string> = {
   Checker: "#3a7d4e",
   Secretary: "#3f8ecc",
   HR: "#8a63c4",
   Accounting: "#d99a2b",
+};
+
+export const getStageColor = (stageName: string, item?: ApprovalItem | null): string => {
+  if (item?.stageColor && item.stage === stageName) return item.stageColor;
+  if (item?.stages) {
+    const found = item.stages.find((s) => s.label === stageName || s.role_name === stageName);
+    if (found?.color) return found.color;
+  }
+  return STAGE_COLOR[stageName] || "#3a7d4e";
 };
 
 const statusTone: Record<string, "green" | "amber" | "red" | "gray" | "blue"> = {
@@ -49,18 +71,62 @@ const statusTone: Record<string, "green" | "amber" | "red" | "gray" | "blue"> = 
   Flagged: "red",
 };
 
-/** The next stage in the routing order, or undefined at the final stage. */
-const nextStageOf = (stage: StageRole): StageRole | undefined =>
-  STAGES[STAGES.indexOf(stage) + 1] as StageRole | undefined;
+export function matchesUserPosition(
+  userPos?: string | null,
+  stageRole?: string | null,
+  stageLabel?: string | null,
+): boolean {
+  if (!userPos) return false;
+  const pos = userPos.trim().toLowerCase();
+  const r = (stageRole || "").trim().toLowerCase();
+  const l = (stageLabel || "").trim().toLowerCase();
 
-export function normalizeStaffRole(position?: string | null): StageRole {
+  if (pos.includes("check") && (r.includes("check") || l.includes("check"))) return true;
+  if (pos.includes("sec") && (r.includes("sec") || l.includes("sec"))) return true;
+  if ((pos.includes("hr") || pos.includes("human")) && (r.includes("hr") || l.includes("hr") || r.includes("human") || l.includes("human"))) return true;
+  if ((pos.includes("account") || pos.includes("payroll")) && (r.includes("account") || l.includes("account") || r.includes("payroll") || l.includes("payroll"))) return true;
+
+  if (r && (pos.includes(r) || r.includes(pos))) return true;
+  if (l && (pos.includes(l) || l.includes(pos))) return true;
+  return false;
+}
+
+export const getNextStage = (item: ApprovalItem): ApprovalStageItem | undefined => {
+  if (!item) return undefined;
+  const stages: ApprovalStageItem[] =
+    item.stages && item.stages.length > 0
+      ? item.stages
+      : STAGES.map((name, i) => ({
+          stage_key: `STG-${i + 1}`,
+          label: name,
+          role_name: name,
+          stage_order: i + 1,
+          color: STAGE_COLOR[name] || "#3a7d4e",
+          is_final: i === STAGES.length - 1,
+        }));
+  const at = item.currentStageIndex ?? stages.findIndex((s) => s.label === item.stage);
+  if (at === -1 || at >= stages.length - 1) return undefined;
+  return stages[at + 1];
+};
+
+/** The next stage in the routing order, or undefined at the final stage. */
+const nextStageOf = (stage: string, item?: ApprovalItem): string | undefined => {
+  if (item) {
+    const next = getNextStage(item);
+    return next?.label;
+  }
+  const idx = STAGES.indexOf(stage as any);
+  return idx !== -1 && idx < STAGES.length - 1 ? STAGES[idx + 1] : undefined;
+};
+
+export function normalizeStaffRole(position?: string | null): string {
   if (!position) return "Checker";
   const p = position.trim().toLowerCase();
   if (p.includes("check")) return "Checker";
   if (p.includes("sec")) return "Secretary";
   if (p.includes("hr") || p.includes("human")) return "HR";
   if (p.includes("account") || p.includes("payroll")) return "Accounting";
-  return "Checker";
+  return position.trim();
 }
 
 type ApprovalItem = {
@@ -72,7 +138,13 @@ type ApprovalItem = {
   reference: string;
   submitted: string;
   /** Stage the submission currently sits at. */
-  stage: StageRole;
+  stage: string;
+  stageRole?: string;
+  stageColor?: string;
+  stageOrder?: number;
+  currentStageIndex?: number;
+  isPastFlow?: boolean;
+  stages?: ApprovalStageItem[];
   status: StatusKind;
   event: string;
   record: RecordPayload;
@@ -127,10 +199,24 @@ const approvalQueue: ApprovalItem[] = [];
 /** Where an item sits relative to the role looking at it. */
 function stageStatus(
   it: ApprovalItem,
-  role: StageRole,
+  role: string,
 ): { label: string; tone: "green" | "amber" | "red" | "gray"; note: string } {
-  const at = STAGES.indexOf(it.stage);
-  const mine = STAGES.indexOf(role);
+  const stages: ApprovalStageItem[] =
+    it.stages && it.stages.length > 0
+      ? it.stages
+      : STAGES.map((s, idx) => ({
+          stage_key: `STG-${idx + 1}`,
+          label: s,
+          role_name: s,
+          stage_order: idx + 1,
+          color: STAGE_COLOR[s] || "#3a7d4e",
+          is_final: idx === 3,
+        }));
+
+  let at = it.currentStageIndex ?? stages.findIndex((s) => s.label === it.stage);
+  if (at === -1) at = 0;
+
+  const mine = stages.findIndex((s) => matchesUserPosition(role, s.role_name, s.label));
 
   const isResub =
     it.status === "Pending" &&
@@ -140,102 +226,128 @@ function stageStatus(
   if (it.status === "Disapproved") {
     return { label: "Disapproved", tone: "red", note: `at ${it.stage}` };
   }
+  if (it.status === "Approved") {
+    return { label: "Done", tone: "green", note: "cleared for payroll" };
+  }
+  if (mine === -1) {
+    return { label: it.status, tone: "amber", note: `at ${it.stage}` };
+  }
   if (isResub && at === mine) {
     return { label: "Pending", tone: "amber", note: "resubmitted · awaiting you" };
   }
-  if (it.status === "Approved") {
-    return { label: "Done", tone: "green", note: "cleared by Accounting" };
-  }
-  // Already approved at this role — it moved on to the next stage.
   if (at > mine) {
     return { label: "Done", tone: "green", note: `to ${it.stage}` };
   }
   if (at === mine) {
     return { label: "Pending", tone: "amber", note: "awaiting you" };
   }
-  // Still upstream — it has not reached this role yet.
   return { label: "Waiting", tone: "gray", note: `at ${it.stage}` };
 }
 
 /* ─── Stage progress rail ──────────────────────────────────────────────────── */
 
 function StageProgress({ item }: { item: ApprovalItem }) {
-  const at = STAGES.indexOf(item.stage);
+  const stages: ApprovalStageItem[] =
+    item.stages && item.stages.length > 0
+      ? item.stages
+      : STAGES.map((name, i) => ({
+          stage_key: `STG-${i + 1}`,
+          label: name,
+          role_name: name,
+          stage_order: i + 1,
+          color: STAGE_COLOR[name] || "#3a7d4e",
+          is_final: i === STAGES.length - 1,
+        }));
+
+  let at = item.currentStageIndex ?? stages.findIndex((s) => s.label === item.stage);
+  if (at === -1) at = 0;
   const finished = item.status === "Approved";
   const rejected = item.status === "Disapproved";
 
   return (
-    <div className="flex items-center gap-1.5 mt-4 flex-wrap">
-      {STAGES.map((s, i) => {
-        const isRejected = rejected && i === at;
-        const isDone = !isRejected && (finished || i < at);
-        const isCurrent = !isRejected && !isDone && i === at;
-        const bg = isRejected
-          ? "#fbecec"
-          : isDone
-            ? "#eaf4ee"
-            : isCurrent
-              ? "#fbf1de"
-              : "#f4f6f5";
-        const fg = isRejected
-          ? "#c0392b"
-          : isDone
-            ? "#2f7043"
-            : isCurrent
-              ? "#996515"
-              : "#b6c3ba";
-        return (
-          <span key={s} className="flex items-center gap-1.5">
-            {i > 0 && (
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#d6ded8"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                className="w-3 h-3 flex-shrink-0"
+    <div>
+      <div className="flex items-center gap-1.5 mt-4 flex-wrap">
+        {stages.map((stg, i) => {
+          const isRejected = rejected && i === at;
+          const isDone = !isRejected && (finished || i < at);
+          const isCurrent = !isRejected && !isDone && i === at;
+          const bg = isRejected
+            ? "#fbecec"
+            : isDone
+              ? "#eaf4ee"
+              : isCurrent
+                ? "#fbf1de"
+                : "#f4f6f5";
+          const fg = isRejected
+            ? "#c0392b"
+            : isDone
+              ? "#2f7043"
+              : isCurrent
+                ? "#996515"
+                : "#b6c3ba";
+          return (
+            <span key={stg.stage_key || `${stg.label}-${i}`} className="flex items-center gap-1.5">
+              {i > 0 && (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#d6ded8"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  className="w-3 h-3 flex-shrink-0"
+                >
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+              )}
+              <span
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold"
+                style={{
+                  background: bg,
+                  color: fg,
+                  boxShadow: isCurrent ? "0 0 0 1px #e6cf9b inset" : "none",
+                }}
               >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-            )}
-            <span
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold"
-              style={{
-                background: bg,
-                color: fg,
-                boxShadow: isCurrent ? "0 0 0 1px #e6cf9b inset" : "none",
-              }}
-            >
-              {isDone && (
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="w-3 h-3"
-                >
-                  <path d="M5 13l4 4L19 7" />
-                </svg>
-              )}
-              {isRejected && (
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  className="w-3 h-3"
-                >
-                  <path d="M6 6l12 12M18 6L6 18" />
-                </svg>
-              )}
-              {s}
+                {isDone && (
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-3 h-3"
+                  >
+                    <path d="M5 13l4 4L19 7" />
+                  </svg>
+                )}
+                {isRejected && (
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    className="w-3 h-3"
+                  >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                )}
+                {stg.label}
+              </span>
             </span>
-          </span>
-        );
-      })}
+          );
+        })}
+      </div>
+      {item.isPastFlow && (
+        <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[#718576]">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5 flex-shrink-0 text-[#8fa394]">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span>Retaining original approval paper flow (legacy 4-stage process).</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -365,8 +477,11 @@ export default function Approvals() {
 
   // Filter items strictly scoped to the staff member's position/stage
   const scopedQueue = useMemo(() => {
-    return queue.filter((it) => it.stage === role);
-  }, [queue, role]);
+    if (user?.role === "admin" || user?.role === "administrator") return queue;
+    return queue.filter((it) =>
+      matchesUserPosition(staffPosition || role, it.stageRole, it.stage),
+    );
+  }, [queue, user, staffPosition, role]);
 
   const open = scopedQueue.find((it) => it.id === openId) ?? queue.find((it) => it.id === openId) ?? null;
   const isResubmission = Boolean(
@@ -376,12 +491,26 @@ export default function Approvals() {
         open.record?.notes?.toLowerCase().includes("resubmit"))
   );
   const openStatus = open ? stageStatus(open, role) : null;
-  const canAct = !!open && (open.status === "Pending" || (role === "Accounting" && open.status !== "Approved")) && (open.stage === role || role === "Accounting");
-  const next = role === "Accounting" ? undefined : (open ? nextStageOf(open.stage) : undefined);
+  const next = useMemo(() => (open ? getNextStage(open) : undefined), [open]);
+  const isTerminal = useMemo(() => {
+    if (!open) return false;
+    if (open.stages && open.stages.length > 0) {
+      const idx = open.currentStageIndex ?? open.stages.findIndex((s) => s.label === open.stage);
+      return Boolean(open.stages[idx]?.is_final || idx === open.stages.length - 1);
+    }
+    return open.stage === "Accounting" || role === "Accounting";
+  }, [open, role]);
+
+  const canAct =
+    !!open &&
+    (open.status === "Pending" || (isTerminal && open.status !== "Approved")) &&
+    (user?.role === "admin" ||
+      user?.role === "administrator" ||
+      matchesUserPosition(staffPosition || role, open.stageRole, open.stage));
 
   // Calculation of estimated duty hours and amount for Accounting review
   const accountingComputation = useMemo(() => {
-    if (!open || (role !== "Accounting" && open.stage !== "Accounting")) return null;
+    if (!open || (!isTerminal && role !== "Accounting" && open.stage !== "Accounting")) return null;
     let totalHours = 0;
     if (open.type === "DTR") {
       const rows = open.record?.tables?.[0]?.rows || [];
@@ -541,7 +670,7 @@ export default function Approvals() {
 
   const decide = async (item: ApprovalItem, action: "Approve" | "Disapprove") => {
     const reviewer = `${staffName} (${role})`;
-    const target = nextStageOf(item.stage);
+    const target = getNextStage(item);
     const nowStr = new Date().toLocaleString("en-US", {
       month: "short",
       day: "numeric",
@@ -553,9 +682,9 @@ export default function Approvals() {
 
     const defaultRemark =
       action === "Disapprove"
-        ? `Disapproved at the ${role} stage. Returned to the faculty for correction.`
+        ? `Disapproved at the ${item.stage} stage. Returned to the faculty for correction.`
         : target
-          ? `Approved at the ${role} stage. Forwarded to ${target}.`
+          ? `Approved at the ${item.stage} stage. Forwarded to ${target.label}.`
           : "Approved at the final stage and cleared for payroll.";
 
     const decisionRemark = remark.trim() || defaultRemark;
@@ -564,7 +693,7 @@ export default function Approvals() {
       action === "Disapprove"
         ? `Disapproved · ${item.faculty}'s ${item.type} returned for correction`
         : target
-          ? `Approved · ${item.type} forwarded to ${target}`
+          ? `Approved · ${item.type} forwarded to ${target.label}`
           : `Approved · ${item.type} cleared for payroll`,
     );
 
@@ -586,7 +715,8 @@ export default function Approvals() {
       }
       return {
         ...it,
-        stage: target ?? it.stage,
+        stage: target?.label ?? it.stage,
+        currentStageIndex: target ? (it.currentStageIndex ?? 0) + 1 : it.currentStageIndex,
         status: target ? ("Pending" as StatusKind) : ("Approved" as StatusKind),
         record: {
           ...it.record,
@@ -600,7 +730,7 @@ export default function Approvals() {
     setQueue(updatedQueue);
 
     try {
-      const isAccounting = role === "Accounting" || item.stage === "Accounting";
+      const isTargetAccounting = !target || target.is_final || item.stage === "Accounting" || role === "Accounting";
       const res = await saveResource<{
         id: string;
         action: string;
@@ -617,11 +747,11 @@ export default function Approvals() {
       }>(`/approvals/${item.id}`, {
         action,
         remark: decisionRemark,
-        stage: isAccounting ? "Accounting" : item.stage,
-        role: isAccounting ? "Accounting" : role,
+        stage: item.stage,
+        role: role,
       }, "PATCH");
 
-      if (action === "Approve" && isAccounting) {
+      if (action === "Approve" && isTargetAccounting) {
         const amt =
           res?.payroll?.amount != null
             ? `₱${Number(res.payroll.amount).toLocaleString()}`
@@ -1375,7 +1505,7 @@ export default function Approvals() {
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
                   {next
-                    ? `Approving forwards this to ${next}.`
+                    ? `Approving forwards this to ${next.label}.`
                     : "Final stage — approving clears it for payroll."}
                 </p>
                 <div className="flex items-center gap-2">
@@ -1397,10 +1527,10 @@ export default function Approvals() {
                     className="h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-transform active:scale-[0.99] cursor-pointer"
                     style={{ background: BRAND }}
                   >
-                    {role === "Accounting" || open.stage === "Accounting"
+                    {isTerminal
                       ? "Approve & Clear for Payroll"
                       : next
-                      ? "Approve & forward"
+                      ? `Approve & forward to ${next.label}`
                       : "Approve & clear"}
                   </button>
                 </div>
@@ -1511,7 +1641,7 @@ export default function Approvals() {
               type={open.type}
               status={open.status}
               initials={initialsOf(open.faculty)}
-              colorIndex={STAGES.indexOf(open.stage)}
+              colorIndex={open.currentStageIndex ?? (STAGES as readonly string[]).indexOf(open.stage)}
               loggedAt={open.submitted}
               event={open.event}
             />

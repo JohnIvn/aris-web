@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useNavigate } from "react-router";
 import {
   ResponsiveContainer,
   BarChart,
@@ -218,6 +219,7 @@ const demoAuditLogs: AuditLog[] = [
 ];
 
 export default function Audit() {
+  const navigate = useNavigate();
   const { data: rawData, loading, error, reload } = useResource<AuditApiResponse | AuditLog[]>(
     "/audit",
     demoAuditLogs,
@@ -364,6 +366,15 @@ export default function Audit() {
         subtitle="Immutable trail of every AR (Accomplishment Report) & DTR submission, verified across approval stages."
         action={
           <div className="flex items-center gap-2">
+            <PrimaryButton onClick={() => navigate("/approvals/workflow")}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+                <circle cx="6" cy="6" r="3" />
+                <circle cx="18" cy="18" r="3" />
+                <path d="M6 9v9a2 2 0 002 2h7" />
+                <path d="M15 6h1a2 2 0 012 2v7" />
+              </svg>
+              Approval Flow
+            </PrimaryButton>
             <GhostButton onClick={reload}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <path d="M23 4v6h-6M1 20v-6h6" />
