@@ -59,6 +59,17 @@ export const managementNav: NavItem[] = [
     ),
   },
   {
+    path: "/professor-allocation",
+    label: "Professor Subject Allocation",
+    icon: icon(
+      <>
+        <path d="M12 14l9-5-9-5-9 5 9 5z" />
+        <path d="M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5" />
+        <path d="M21 9v6" />
+      </>,
+    ),
+  },
+  {
     path: "/professors",
     label: "Professors",
     icon: icon(

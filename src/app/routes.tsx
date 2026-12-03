@@ -29,6 +29,7 @@ import OTA from "@/pages/Admin/OTA";
 import StaffDashboard from "@/pages/Staff/Dashboard";
 import Devices from "@/pages/Admin/Devices";
 import ApprovalWorkflow from "@/pages/Admin/ApprovalWorkflow";
+import ProfessorAllocation from "@/pages/Admin/ProfessorAllocation/ProfessorAllocation";
 
 if (typeof window !== "undefined" && window.location.hash.startsWith("#/")) {
   window.history.replaceState(null, "", window.location.hash.slice(1));
@@ -154,6 +155,7 @@ export const router = createBrowserRouter([
       { path: "announcements", Component: Announcements },
       { path: "announcements/new", Component: Announcements },
       { path: "curriculum", Component: Curriculum },
+      { path: "professor-allocation", Component: ProfessorAllocation },
       { path: "professors", Component: Professors },
       {
         path: "professors/new",
