@@ -109,16 +109,6 @@ export const getNextStage = (item: ApprovalItem): ApprovalStageItem | undefined 
   return stages[at + 1];
 };
 
-/** The next stage in the routing order, or undefined at the final stage. */
-const nextStageOf = (stage: string, item?: ApprovalItem): string | undefined => {
-  if (item) {
-    const next = getNextStage(item);
-    return next?.label;
-  }
-  const idx = STAGES.indexOf(stage as any);
-  return idx !== -1 && idx < STAGES.length - 1 ? STAGES[idx + 1] : undefined;
-};
-
 export function normalizeStaffRole(position?: string | null): string {
   if (!position) return "Checker";
   const p = position.trim().toLowerCase();

@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { BRAND, BRAND_DARK } from "@/config/navigation";
 import { Card, PageTitle, GhostButton, PrimaryButton, Badge } from "@/components/ui";
-import getBaseUrl from "@/utils/GetBaseUrl";
+import { apiClient } from "@/services/apiClient";
+import axios from "axios";
 import { useAuth } from "@/app/authContext";
 
 export interface PayrollConfigState {
@@ -64,26 +65,30 @@ export default function PayrollSettings() {
   const [simHours, setSimHours] = useState<number>(30);
 
   useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
     async function loadConfig() {
       try {
         setLoading(true);
-        const res = await fetch(`${getBaseUrl()}/payroll/config`, {
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && typeof data === "object") {
-            setConfig({ ...DEFAULT_CONFIG, ...data });
-          }
+        const res = await apiClient.get<PayrollConfigState>("/payroll/config");
+        if (!cancelled && res.data && typeof res.data === "object") {
+          setConfig({ ...DEFAULT_CONFIG, ...res.data });
         }
       } catch (err) {
-        console.error("Failed to load payroll config", err);
+        if (!cancelled) {
+          console.error("Failed to load payroll config", err);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
     loadConfig();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   const handleSave = async () => {
     try {
@@ -91,25 +96,21 @@ export default function PayrollSettings() {
       setErrorMessage(null);
       setSaveSuccess(false);
 
-      const res = await fetch(`${getBaseUrl()}/payroll/config`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(config),
-      });
+      const res = await apiClient.put<PayrollConfigState>("/payroll/config", config);
 
-      if (!res.ok) {
-        throw new Error(`Failed to save configuration (Status ${res.status})`);
-      }
-
-      const updated = await res.json();
+      const updated = res.data;
       if (updated && typeof updated === "object") {
         setConfig((prev) => ({ ...prev, ...updated }));
       }
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to update configuration";
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data as { message?: string } | undefined)?.message ??
+          `Failed to save configuration (Status ${err.response?.status ?? "Error"})`
+        : err instanceof Error
+          ? err.message
+          : "Failed to update configuration";
       setErrorMessage(msg);
     } finally {
       setSaving(false);
