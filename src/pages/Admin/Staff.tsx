@@ -8,8 +8,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
-import ProfileDetailsModal, { ProfileModalData } from "@/components/ProfileDetailsModal";
+import { Download, FileUp, X } from "lucide-react";
+import ProfileDetailsModal, {
+  ProfileModalData,
+} from "@/components/ProfileDetailsModal";
 import { useResource } from "@/hooks/useResource";
+import { apiClient } from "@/services/apiClient";
 import { saveResource } from "@/services/dataSource";
 import {
   Card,
@@ -24,6 +28,12 @@ import {
   StatGrid,
   Modal,
 } from "@/components/ui";
+import {
+  downloadStaffTemplate,
+  parseStaffFile,
+  type StaffImportRow,
+  type StaffImportValidation,
+} from "./staffWorkbook";
 
 // Staff IDs are prefixed by role: CHK (Checker), SEC (Secretary), HR (HR), ACC (Accounting)
 type StaffMember = {
@@ -45,20 +55,139 @@ type StaffMember = {
 };
 
 const demoStaff: StaffMember[] = [
-  { name: "James Reyes", email: "j.reyes@aris.edu.ph", id: "CHK-0142", role: "Checker", dept: "Attendance", status: "Active" as const },
-  { name: "Marco Dela Cruz", email: "m.delacruz@aris.edu.ph", id: "CHK-0143", role: "Checker", dept: "Attendance", status: "Active" as const },
-  { name: "Ben Salvador", email: "b.salvador@aris.edu.ph", id: "CHK-0144", role: "Checker", dept: "Records Review", status: "Active" as const },
-  { name: "Carla Ramos", email: "c.ramos@aris.edu.ph", id: "SEC-0071", role: "Secretary", dept: "Dean's Office", status: "Active" as const },
-  { name: "Liza Fernandez", email: "l.fernandez@aris.edu.ph", id: "SEC-0072", role: "Secretary", dept: "Registrar", status: "On Leave" as const },
-  { name: "Ana Bautista", email: "a.bautista@aris.edu.ph", id: "HR-0035", role: "HR", dept: "Human Resources", status: "Active" as const },
-  { name: "Rina Torres", email: "r.torres@aris.edu.ph", id: "HR-0036", role: "HR", dept: "Recruitment", status: "Active" as const },
-  { name: "Paolo Garcia", email: "p.garcia@aris.edu.ph", id: "ACC-0028", role: "Accounting", dept: "Finance", status: "Active" as const },
-  { name: "Nina Villanueva", email: "n.villanueva@aris.edu.ph", id: "ACC-0029", role: "Accounting", dept: "Payroll", status: "Active" as const },
+  {
+    name: "James Reyes",
+    email: "j.reyes@aris.edu.ph",
+    id: "CHK-0142",
+    role: "Checker",
+    dept: "Attendance",
+    status: "Active" as const,
+  },
+  {
+    name: "Marco Dela Cruz",
+    email: "m.delacruz@aris.edu.ph",
+    id: "CHK-0143",
+    role: "Checker",
+    dept: "Attendance",
+    status: "Active" as const,
+  },
+  {
+    name: "Ben Salvador",
+    email: "b.salvador@aris.edu.ph",
+    id: "CHK-0144",
+    role: "Checker",
+    dept: "Records Review",
+    status: "Active" as const,
+  },
+  {
+    name: "Carla Ramos",
+    email: "c.ramos@aris.edu.ph",
+    id: "SEC-0071",
+    role: "Secretary",
+    dept: "Dean's Office",
+    status: "Active" as const,
+  },
+  {
+    name: "Liza Fernandez",
+    email: "l.fernandez@aris.edu.ph",
+    id: "SEC-0072",
+    role: "Secretary",
+    dept: "Registrar",
+    status: "On Leave" as const,
+  },
+  {
+    name: "Ana Bautista",
+    email: "a.bautista@aris.edu.ph",
+    id: "HR-0035",
+    role: "HR",
+    dept: "Human Resources",
+    status: "Active" as const,
+  },
+  {
+    name: "Rina Torres",
+    email: "r.torres@aris.edu.ph",
+    id: "HR-0036",
+    role: "HR",
+    dept: "Recruitment",
+    status: "Active" as const,
+  },
+  {
+    name: "Paolo Garcia",
+    email: "p.garcia@aris.edu.ph",
+    id: "ACC-0028",
+    role: "Accounting",
+    dept: "Finance",
+    status: "Active" as const,
+  },
+  {
+    name: "Nina Villanueva",
+    email: "n.villanueva@aris.edu.ph",
+    id: "ACC-0029",
+    role: "Accounting",
+    dept: "Payroll",
+    status: "Active" as const,
+  },
 ];
 
 const staffStatusTone = { Active: "green", "On Leave": "amber" } as const;
 const statusDotColor = { Active: "#3a7d4e", "On Leave": "#d99a2b" } as const;
-const roleColor: Record<string, string> = { Checker: "#3a7d4e", Secretary: "#3f8ecc", HR: "#8a63c4", Accounting: "#d99a2b" };
+const roleColor: Record<string, string> = {
+  Checker: "#3a7d4e",
+  Secretary: "#3f8ecc",
+  HR: "#8a63c4",
+  Accounting: "#d99a2b",
+};
+
+function staffImportValidationFrom(
+  value: unknown,
+): StaffImportValidation | null {
+  if (!value || typeof value !== "object") return null;
+  const validation = value as Partial<StaffImportValidation>;
+  if (
+    !Array.isArray(validation.rows) ||
+    typeof validation.validCount !== "number" ||
+    typeof validation.invalidCount !== "number"
+  ) {
+    return null;
+  }
+  return validation as StaffImportValidation;
+}
+
+function staffImportErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "response" in error) {
+    const response = error.response;
+    if (response && typeof response === "object" && "data" in response) {
+      const data = response.data;
+      if (data && typeof data === "object" && "message" in data) {
+        const message = data.message;
+        if (typeof message === "string") return message;
+        if (
+          Array.isArray(message) &&
+          message.every((item) => typeof item === "string")
+        ) {
+          return message.join("; ");
+        }
+      }
+    }
+  }
+  return error instanceof Error ? error.message : "The staff import failed.";
+}
+
+function staffImportValidationFromError(
+  error: unknown,
+): StaffImportValidation | null {
+  if (!error || typeof error !== "object" || !("response" in error))
+    return null;
+  const response = error.response;
+  if (!response || typeof response !== "object" || !("data" in response)) {
+    return null;
+  }
+  const data = response.data;
+  if (!data || typeof data !== "object" || !("validation" in data)) {
+    return null;
+  }
+  return staffImportValidationFrom(data.validation);
+}
 
 /* ------------------------------------------------------------------ */
 /* Row action menu (portal, so it never gets clipped by the table)     */
@@ -69,7 +198,11 @@ type MenuItem = { label: string; onClick: () => void; danger?: boolean };
 function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{
+    top?: number;
+    bottom?: number;
+    right: number;
+  } | null>(null);
   const close = useCallback(() => setPos(null), []);
 
   useEffect(() => {
@@ -104,7 +237,9 @@ function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
     if (!rect) return;
     const menuHeight = items.length * 36 + 8;
     const right = Math.max(8, window.innerWidth - rect.right);
-    const openUp = rect.bottom + menuHeight + 8 > window.innerHeight && rect.top > menuHeight + 8;
+    const openUp =
+      rect.bottom + menuHeight + 8 > window.innerHeight &&
+      rect.top > menuHeight + 8;
     setPos(
       openUp
         ? { bottom: window.innerHeight - rect.top + 4, right }
@@ -136,7 +271,12 @@ function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
             role="menu"
             onClick={(e) => e.stopPropagation()}
             className="fixed z-[60] min-w-40 rounded-lg border bg-white p-1 shadow-lg"
-            style={{ borderColor: "#e2e8e4", top: pos.top, bottom: pos.bottom, right: pos.right }}
+            style={{
+              borderColor: "#e2e8e4",
+              top: pos.top,
+              bottom: pos.bottom,
+              right: pos.right,
+            }}
           >
             {items.map((item) => (
               <button
@@ -149,7 +289,9 @@ function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
                   item.onClick();
                 }}
                 className={`block h-9 w-full rounded-md px-3 text-left text-[12.5px] ${
-                  item.danger ? "text-red-700 hover:bg-[#fbecec]" : "text-[#111c14] hover:bg-[#f4f6f5]"
+                  item.danger
+                    ? "text-red-700 hover:bg-[#fbecec]"
+                    : "text-[#111c14] hover:bg-[#f4f6f5]"
                 }`}
               >
                 {item.label}
@@ -200,7 +342,10 @@ function DataTable<T>({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="px-4 py-12 text-center text-[13px]" style={{ color: "#8fa394" }}>
+      <div
+        className="px-4 py-12 text-center text-[13px]"
+        style={{ color: "#8fa394" }}
+      >
         {emptyText}
       </div>
     );
@@ -216,13 +361,20 @@ function DataTable<T>({
               className="text-[11px] font-semibold uppercase tracking-wide"
               style={{ color: "#b6c3ba", background: "#fafbfa" }}
             >
-              <th className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">{primaryHeader}</th>
+              <th className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">
+                {primaryHeader}
+              </th>
               {columns.map((c) => (
-                <th key={c.header} className="whitespace-nowrap px-4 py-2.5 font-semibold">
+                <th
+                  key={c.header}
+                  className="whitespace-nowrap px-4 py-2.5 font-semibold"
+                >
                   {c.header}
                 </th>
               ))}
-              <th className="whitespace-nowrap py-2.5 pl-4 pr-5 text-right font-semibold">Action</th>
+              <th className="whitespace-nowrap py-2.5 pl-4 pr-5 text-right font-semibold">
+                Action
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -248,7 +400,11 @@ function DataTable<T>({
                 </td>
 
                 {columns.map((c) => (
-                  <td key={c.header} className="px-4 py-3 align-middle text-[13px]" style={{ color: "#3d4a41" }}>
+                  <td
+                    key={c.header}
+                    className="px-4 py-3 align-middle text-[13px]"
+                    style={{ color: "#3d4a41" }}
+                  >
                     {c.maxWidth ? (
                       <div
                         className="whitespace-normal break-words"
@@ -279,7 +435,9 @@ function DataTable<T>({
             onClick={() => onRowClick(row)}
             className="flex cursor-pointer items-center justify-between gap-3 p-3 transition-colors active:bg-[#fafbfa]"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3">{renderPrimary(row, i)}</div>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {renderPrimary(row, i)}
+            </div>
             <div className="flex flex-shrink-0 items-center gap-1">
               {mobileMeta && mobileMeta(row)}
               <RowMenu label={menuLabel(row)} items={getMenu(row)} />
@@ -305,14 +463,34 @@ export default function Staff() {
   const [pendingStatus, setPendingStatus] = useState<StaffMember | null>(null);
   const [pendingDelete, setPendingDelete] = useState<StaffMember | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [importRows, setImportRows] = useState<StaffImportRow[]>([]);
+  const [importValidation, setImportValidation] =
+    useState<StaffImportValidation | null>(null);
+  const [importOnlyValid, setImportOnlyValid] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [importComplete, setImportComplete] = useState("");
+  const importFileInput = useRef<HTMLInputElement>(null);
 
-  const { data: resourceStaff, setData: setResourceStaff } = useResource<StaffMember[]>("/staff", demoStaff);
-  const { data: deptResources } = useResource<{ id: string; name: string }[]>("/curriculum/departments?active=true", []);
+  const {
+    data: resourceStaff,
+    setData: setResourceStaff,
+    reload: reloadStaff,
+  } = useResource<StaffMember[]>("/staff", demoStaff);
+  const { data: deptResources } = useResource<{ id: string; name: string }[]>(
+    "/curriculum/departments?active=true",
+    [],
+  );
 
   const staff = resourceStaff.map((person) => ({
     ...person,
     id: person.id ?? person.employee_id ?? "",
-    name: person.name ?? ([person.firstname, person.middlename, person.lastname].filter(Boolean).join(" ") || "Unknown staff member"),
+    name:
+      person.name ??
+      ([person.firstname, person.middlename, person.lastname]
+        .filter(Boolean)
+        .join(" ") ||
+        "Unknown staff member"),
     role: person.role ?? person.position ?? "Staff",
     dept: person.dept ?? person.department ?? "Unassigned",
     status: person.status ?? (person.is_banned ? "On Leave" : "Active"),
@@ -322,22 +500,44 @@ export default function Staff() {
   const setStaff = (nextStaff: StaffMember[]) => setResourceStaff(nextStaff);
   const tabs = ["All", "Checker", "Secretary", "HR", "Accounting"];
 
-  const loadedDeptNames = Array.isArray(deptResources) && deptResources.length > 0
-    ? deptResources.map((d) => d.name)
-    : ["Engineering", "Computer Science", "Business", "Sciences", "Arts & Humanities", "Human Resources", "Finance", "Payroll", "Registrar", "Dean's Office", "Attendance"];
+  const loadedDeptNames =
+    Array.isArray(deptResources) && deptResources.length > 0
+      ? deptResources.map((d) => d.name)
+      : [
+          "Engineering",
+          "Computer Science",
+          "Business",
+          "Sciences",
+          "Arts & Humanities",
+          "Human Resources",
+          "Finance",
+          "Payroll",
+          "Registrar",
+          "Dean's Office",
+          "Attendance",
+        ];
   const departments = [...new Set(loadedDeptNames)].filter(Boolean);
-  const modalDepartments = selected?.dept && selected.dept !== "Unassigned" && !departments.includes(selected.dept)
-    ? [selected.dept, ...departments]
-    : departments;
+  const modalDepartments =
+    selected?.dept &&
+    selected.dept !== "Unassigned" &&
+    !departments.includes(selected.dept)
+      ? [selected.dept, ...departments]
+      : departments;
 
   const rows = staff.filter((person) => {
     const matchesRole = tab === "All" || person.role === tab;
-    const matchesStatus = statusFilter === "All statuses" || person.status === statusFilter;
-    const matchesSearch = `${person.name} ${person.email} ${person.id} ${person.role} ${person.dept}`.toLowerCase().includes(search.toLowerCase());
+    const matchesStatus =
+      statusFilter === "All statuses" || person.status === statusFilter;
+    const matchesSearch =
+      `${person.name} ${person.email} ${person.id} ${person.role} ${person.dept}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
     return matchesRole && matchesStatus && matchesSearch;
   });
 
-  const getStaffModalData = (s: StaffMember | null): ProfileModalData | null => {
+  const getStaffModalData = (
+    s: StaffMember | null,
+  ): ProfileModalData | null => {
     if (!s) return null;
     let fn = s.firstname ?? "";
     let mn = s.middlename ?? "";
@@ -363,22 +563,31 @@ export default function Staff() {
   };
 
   const handleSaveStaff = async (updatedData: ProfileModalData) => {
-    if (!selected?.id) throw new Error("This staff member does not have a server ID.");
+    if (!selected?.id)
+      throw new Error("This staff member does not have a server ID.");
     const isActive = updatedData.status === "Active";
-    const updated = await saveResource<StaffMember>(`/staff/${selected.id}`, {
-      firstname: updatedData.firstname.trim(),
-      middlename: updatedData.middlename?.trim() || null,
-      lastname: updatedData.lastname.trim(),
-      email: updatedData.email.trim().toLowerCase(),
-      position: updatedData.roleOrRank?.trim() || null,
-      department: updatedData.department?.trim() || null,
-      phone: updatedData.phone?.trim() || null,
-      address: updatedData.address?.trim() || null,
-      active: isActive,
-      password: updatedData.password?.trim() || undefined,
-    }, "PATCH");
+    const updated = await saveResource<StaffMember>(
+      `/staff/${selected.id}`,
+      {
+        firstname: updatedData.firstname.trim(),
+        middlename: updatedData.middlename?.trim() || null,
+        lastname: updatedData.lastname.trim(),
+        email: updatedData.email.trim().toLowerCase(),
+        position: updatedData.roleOrRank?.trim() || null,
+        department: updatedData.department?.trim() || null,
+        phone: updatedData.phone?.trim() || null,
+        address: updatedData.address?.trim() || null,
+        active: isActive,
+        password: updatedData.password?.trim() || undefined,
+      },
+      "PATCH",
+    );
 
-    const updatedFullName = [updatedData.firstname.trim(), updatedData.middlename?.trim(), updatedData.lastname.trim()]
+    const updatedFullName = [
+      updatedData.firstname.trim(),
+      updatedData.middlename?.trim(),
+      updatedData.lastname.trim(),
+    ]
       .filter(Boolean)
       .join(" ");
 
@@ -400,32 +609,151 @@ export default function Staff() {
       is_banned: !isActive,
     };
 
-    setStaff(staff.map((item) => (item.id === selected.id ? updatedStaff : item)));
+    setStaff(
+      staff.map((item) => (item.id === selected.id ? updatedStaff : item)),
+    );
     setSelected(updatedStaff);
   };
 
   const updateStatus = async (person: StaffMember) => {
-    const updated = staff.map((item) => item.id === person.id ? { ...item, status: item.status === "Active" ? "On Leave" as const : "Active" as const } : item);
+    const updated = staff.map((item) =>
+      item.id === person.id
+        ? {
+            ...item,
+            status:
+              item.status === "Active"
+                ? ("On Leave" as const)
+                : ("Active" as const),
+          }
+        : item,
+    );
     setStaff(updated);
     setPendingStatus(null);
     try {
-      if (!person.id) throw new Error("This staff member does not have a server ID.");
-      await saveResource<void>(`/staff/${person.id}/status`, { active: person.status !== "Active" }, "PATCH");
+      if (!person.id)
+        throw new Error("This staff member does not have a server ID.");
+      await saveResource<void>(
+        `/staff/${person.id}/status`,
+        { active: person.status !== "Active" },
+        "PATCH",
+      );
       setSaveError(null);
     } catch (reason) {
-      setSaveError(reason instanceof Error ? reason.message : "Unable to update staff status.");
+      setSaveError(
+        reason instanceof Error
+          ? reason.message
+          : "Unable to update staff status.",
+      );
     }
   };
 
   const deleteStaff = async (person: StaffMember) => {
     setPendingDelete(null);
     try {
-      if (!person.id) throw new Error("This staff member does not have a server ID.");
+      if (!person.id)
+        throw new Error("This staff member does not have a server ID.");
       await saveResource<void>(`/staff/${person.id}`, undefined, "DELETE");
       setStaff(staff.filter((item) => item.id !== person.id));
       setSaveError(null);
     } catch (reason) {
-      setSaveError(reason instanceof Error ? reason.message : "Unable to delete staff member.");
+      setSaveError(
+        reason instanceof Error
+          ? reason.message
+          : "Unable to delete staff member.",
+      );
+    }
+  };
+
+  const resetStaffImport = () => {
+    setImportRows([]);
+    setImportValidation(null);
+    setImportOnlyValid(false);
+    setImportError("");
+    setImportComplete("");
+    if (importFileInput.current) importFileInput.current.value = "";
+  };
+
+  const selectStaffImportFile = async (file?: File) => {
+    if (!file) return;
+    setImportError("");
+    setImportComplete("");
+    setImportBusy(true);
+    try {
+      const parsed = await parseStaffFile(file);
+      setImportRows(parsed);
+      const response = await apiClient.post<StaffImportValidation>(
+        "/staff/validate-import",
+        { rows: parsed },
+      );
+      const validation = staffImportValidationFrom(response.data);
+      if (!validation) {
+        throw new Error(
+          "Unexpected staff validation response; expected a rows array.",
+        );
+      }
+      setImportValidation(validation);
+    } catch (error) {
+      setImportError(staffImportErrorMessage(error));
+      setImportRows([]);
+      setImportValidation(null);
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const confirmStaffImport = async () => {
+    if (
+      !importValidation ||
+      importValidation.validCount === 0 ||
+      (importValidation.invalidCount > 0 && !importOnlyValid)
+    ) {
+      return;
+    }
+    const warningCount = importValidation.rows.reduce(
+      (count, row) => count + row.warnings.length,
+      0,
+    );
+    if (
+      warningCount > 0 &&
+      !window.confirm(
+        `${warningCount} low-severity warning(s) were found. Continue importing ${importOnlyValid ? "only valid" : "all valid"} staff rows?`,
+      )
+    ) {
+      return;
+    }
+
+    setImportBusy(true);
+    setImportError("");
+    try {
+      const response = await apiClient.post<{
+        inserted: number;
+        skipped: number;
+      }>(
+        "/staff/import",
+        { rows: importRows, import_only_valid: importOnlyValid },
+        { timeout: 60_000 },
+      );
+      setImportRows([]);
+      setImportValidation(null);
+      setImportOnlyValid(false);
+      setImportComplete(
+        `Added ${response.data.inserted} staff account(s); skipped ${response.data.skipped} row(s) with high-severity errors.`,
+      );
+      reloadStaff();
+    } catch (error) {
+      const validation = staffImportValidationFromError(error);
+      if (validation) setImportValidation(validation);
+      setImportError(staffImportErrorMessage(error));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const downloadTemplate = async () => {
+    try {
+      await downloadStaffTemplate();
+    } catch (error) {
+      setImportError(staffImportErrorMessage(error));
     }
   };
 
@@ -443,25 +771,43 @@ export default function Staff() {
       header: "Role",
       cell: (s) => (
         <span className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: roleColor[s.role] ?? "#b6c3ba" }} />
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ background: roleColor[s.role] ?? "#b6c3ba" }}
+          />
           {s.role}
         </span>
       ),
     },
     { header: "Department", maxWidth: 220, minWidth: 140, cell: (s) => s.dept },
-      {
-        header: "Contact",
-        maxWidth: 280,
-        minWidth: 180,
-        cell: (s) => (
-          <div className="text-[12.5px]" style={{ color: "#5a6b5e" }}>
-            {s.email}
-            {s.phone && <span className="ml-2">• {s.phone}</span>}
-          </div>
-        ),
-      },
-    { header: "Status", cell: (s) => <Badge tone={staffStatusTone[s.status]} dot>{s.status}</Badge> },
+    {
+      header: "Contact",
+      maxWidth: 280,
+      minWidth: 180,
+      cell: (s) => (
+        <div className="text-[12.5px]" style={{ color: "#5a6b5e" }}>
+          {s.email}
+          {s.phone && <span className="ml-2">• {s.phone}</span>}
+        </div>
+      ),
+    },
+    {
+      header: "Status",
+      cell: (s) => (
+        <Badge tone={staffStatusTone[s.status]} dot>
+          {s.status}
+        </Badge>
+      ),
+    },
   ];
+  const importWarningCount =
+    importValidation?.rows.reduce(
+      (count, row) => count + row.warnings.length,
+      0,
+    ) ?? 0;
+  const importValidationByRow = new Map(
+    (importValidation?.rows ?? []).map((row) => [row.index, row]),
+  );
 
   return (
     <div className="pb-2">
@@ -469,18 +815,250 @@ export default function Staff() {
         title="Staff Management"
         subtitle="Support staff by role — checkers, secretaries, HR, and accounting."
         action={
-          <PrimaryButton onClick={() => navigate("/staff/new")}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
-            Add Staff
-          </PrimaryButton>
+          <div className="flex flex-wrap gap-2">
+            <GhostButton onClick={() => void downloadTemplate()}>
+              <Download size={15} />
+              Template
+            </GhostButton>
+            <GhostButton onClick={() => importFileInput.current?.click()}>
+              <FileUp size={15} />
+              Import Excel
+            </GhostButton>
+            <PrimaryButton onClick={() => navigate("/staff/new")}>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="w-4 h-4"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Add Staff
+            </PrimaryButton>
+          </div>
         }
       />
-      {saveError && <p role="alert" className="mb-3 text-[12px] text-red-700">{saveError}</p>}
+      <input
+        ref={importFileInput}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void selectStaffImportFile(file);
+        }}
+      />
+      {importComplete && (
+        <p
+          role="status"
+          className="mb-3 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-[12px] text-green-800"
+        >
+          {importComplete}
+        </p>
+      )}
+      {(importBusy || importRows.length > 0 || importError) && (
+        <Card className="mb-4 space-y-4 overflow-hidden">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#1d2c22]">
+                Excel Import Preview
+              </h2>
+              <p className="mt-1 text-[12px] text-[#748178]">
+                {importRows.length} staff row(s). Passwords are validated but
+                never shown in this preview.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={resetStaffImport}
+              disabled={importBusy}
+              aria-label="Close staff import preview"
+              className="rounded-lg p-2 text-[#748178] hover:bg-[#f4f7f5] disabled:opacity-50"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <GhostButton onClick={() => void downloadTemplate()}>
+              <Download size={14} />
+              Download template
+            </GhostButton>
+            {importValidation && (
+              <>
+                <Badge tone="green">{importValidation.validCount} valid</Badge>
+                <Badge tone={importValidation.invalidCount ? "red" : "gray"}>
+                  {importValidation.invalidCount} high-severity error(s)
+                </Badge>
+                {importWarningCount > 0 && (
+                  <Badge tone="amber">
+                    {importWarningCount} low-severity warning(s)
+                  </Badge>
+                )}
+              </>
+            )}
+          </div>
+
+          {importError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800"
+            >
+              {importError}
+            </p>
+          )}
+
+          {importRows.length > 0 && (
+            <div className="overflow-auto rounded-xl border border-[#e3eae5]">
+              <table className="w-full min-w-[1050px] text-left text-[11px]">
+                <thead className="sticky top-0 bg-[#f4f8f5] text-[#5d6c62]">
+                  <tr>
+                    {[
+                      "Result",
+                      "Row",
+                      "Employee ID",
+                      "Staff member",
+                      "Email",
+                      "Username",
+                      "Role",
+                      "Department",
+                      "Validation details",
+                    ].map((heading) => (
+                      <th key={heading} className="px-3 py-2.5 font-semibold">
+                        {heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {importRows.map((row, index) => {
+                    const validation = importValidationByRow.get(index + 1);
+                    const errors = Object.entries(validation?.errors ?? {});
+                    const warnings = validation?.warnings ?? [];
+                    const name = [row.firstname, row.middlename, row.lastname]
+                      .filter(Boolean)
+                      .join(" ");
+                    return (
+                      <tr
+                        key={row.rowNumber}
+                        className={`border-t border-[#edf1ee] align-top ${
+                          errors.length
+                            ? "bg-red-50/60"
+                            : warnings.length
+                              ? "bg-amber-50/60"
+                              : ""
+                        }`}
+                      >
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          {validation ? (
+                            <Badge tone={errors.length ? "red" : "green"}>
+                              {errors.length ? "Error" : "Ready"}
+                            </Badge>
+                          ) : (
+                            <Badge>Checking…</Badge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">{row.rowNumber}</td>
+                        <td className="px-3 py-2.5">
+                          {row.employee_id || "—"}
+                        </td>
+                        <td className="px-3 py-2.5">{name || "—"}</td>
+                        <td className="px-3 py-2.5">{row.email || "—"}</td>
+                        <td className="px-3 py-2.5">{row.username || "—"}</td>
+                        <td className="px-3 py-2.5">{row.position || "—"}</td>
+                        <td className="px-3 py-2.5">{row.department || "—"}</td>
+                        <td className="max-w-80 px-3 py-2.5">
+                          {errors.map(([field, messages]) =>
+                            messages.map((message, messageIndex) => (
+                              <p
+                                key={`${field}-${messageIndex}`}
+                                className="text-red-800"
+                              >
+                                High · {field}: {message}
+                              </p>
+                            )),
+                          )}
+                          {warnings.map((warning) => (
+                            <p key={warning} className="text-amber-800">
+                              Low · {warning}
+                            </p>
+                          ))}
+                          {errors.length === 0 && warnings.length === 0 && "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {importBusy && (
+            <p role="status" className="text-[12px] text-[#748178]">
+              Validating or importing staff rows…
+            </p>
+          )}
+
+          {importValidation && importValidation.invalidCount > 0 && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e3eae5] bg-[#fafbfa] p-3 text-[12px] text-[#35443a]">
+              <input
+                type="checkbox"
+                checked={importOnlyValid}
+                onChange={(event) => setImportOnlyValid(event.target.checked)}
+                className="mt-0.5 accent-[#3a7d4e]"
+              />
+              <span>
+                <strong>Import only valid rows</strong> — add{" "}
+                {importValidation.validCount} valid row(s) and skip{" "}
+                {importValidation.invalidCount} row(s) with high-severity
+                errors.
+              </span>
+            </label>
+          )}
+
+          {importValidation && (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[#edf1ee] pt-3">
+              <GhostButton onClick={resetStaffImport} disabled={importBusy}>
+                Cancel
+              </GhostButton>
+              <PrimaryButton
+                onClick={() => void confirmStaffImport()}
+                disabled={
+                  importBusy ||
+                  importValidation.validCount === 0 ||
+                  (importValidation.invalidCount > 0 && !importOnlyValid)
+                }
+              >
+                {importBusy ? "Importing…" : "Confirm Import"}
+              </PrimaryButton>
+            </div>
+          )}
+        </Card>
+      )}
+      {saveError && (
+        <p role="alert" className="mb-3 text-[12px] text-red-700">
+          {saveError}
+        </p>
+      )}
 
       <StatGrid columns={5} className="mb-4">
         <StatCard label="Total Staff" value={staff.length} />
         {(["Checker", "Secretary", "HR", "Accounting"] as const).map((r) => (
-          <StatCard key={r} label={<span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: roleColor[r] }} />{r}</span>} value={counts[r]} />
+          <StatCard
+            key={r}
+            label={
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ background: roleColor[r] }}
+                />
+                {r}
+              </span>
+            }
+            value={counts[r]}
+          />
         ))}
       </StatGrid>
 
@@ -493,8 +1071,15 @@ export default function Staff() {
             <Tabs tabs={tabs} value={tab} onChange={setTab} />
           </div>
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-            <SearchInput placeholder="Search staff or ID" value={search} onChange={setSearch} className="w-full lg:w-60" />
-            <label className="sr-only" htmlFor="staff-status-filter">Filter by status</label>
+            <SearchInput
+              placeholder="Search staff or ID"
+              value={search}
+              onChange={setSearch}
+              className="w-full lg:w-60"
+            />
+            <label className="sr-only" htmlFor="staff-status-filter">
+              Filter by status
+            </label>
             <select
               id="staff-status-filter"
               value={statusFilter}
@@ -502,7 +1087,9 @@ export default function Staff() {
               className="h-9 w-full rounded-xl border bg-white px-3 text-[12px] text-[#3d4a41] sm:max-w-44"
               style={{ borderColor: "#e2e8e4" }}
             >
-              {["All statuses", "Active", "On Leave"].map((status) => <option key={status}>{status}</option>)}
+              {["All statuses", "Active", "On Leave"].map((status) => (
+                <option key={status}>{status}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -513,7 +1100,10 @@ export default function Staff() {
           primaryHeader="Name"
           columns={columns}
           emptyText="No staff found matching your criteria."
-          onRowClick={(s) => { setSelected(s); setModalMode("view"); }}
+          onRowClick={(s) => {
+            setSelected(s);
+            setModalMode("view");
+          }}
           rowLabel={(s) => `View details for ${s.name}`}
           menuLabel={(s) => `Actions for ${s.name}`}
           mobileMeta={(s) => (
@@ -526,20 +1116,54 @@ export default function Staff() {
           renderPrimary={(s) => (
             <>
               <Avatar
-                initials={s.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                initials={s.name
+                  .split(" ")
+                  .map((w) => w[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase()}
                 color={roleColor[s.role] ?? "#8fa394"}
               />
               <div className="min-w-0">
-                <p className="truncate text-[13.5px] font-medium" style={{ color: "#111c14" }}>{s.name}</p>
-                          <p className="truncate text-[11.5px]" style={{ color: "#8fa394" }}>{s.email}</p>
+                <p
+                  className="truncate text-[13.5px] font-medium"
+                  style={{ color: "#111c14" }}
+                >
+                  {s.name}
+                </p>
+                <p
+                  className="truncate text-[11.5px]"
+                  style={{ color: "#8fa394" }}
+                >
+                  {s.email}
+                </p>
               </div>
             </>
           )}
           getMenu={(s) => [
-            { label: "View details", onClick: () => { setSelected(s); setModalMode("view"); } },
-            { label: "Edit staff", onClick: () => { setSelected(s); setModalMode("edit"); } },
-            { label: s.status === "Active" ? "Set on leave" : "Reactivate", onClick: () => setPendingStatus(s) },
-            { label: "Delete", danger: true, onClick: () => setPendingDelete(s) },
+            {
+              label: "View details",
+              onClick: () => {
+                setSelected(s);
+                setModalMode("view");
+              },
+            },
+            {
+              label: "Edit staff",
+              onClick: () => {
+                setSelected(s);
+                setModalMode("edit");
+              },
+            },
+            {
+              label: s.status === "Active" ? "Set on leave" : "Reactivate",
+              onClick: () => setPendingStatus(s),
+            },
+            {
+              label: "Delete",
+              danger: true,
+              onClick: () => setPendingDelete(s),
+            },
           ]}
         />
       </Card>
@@ -561,11 +1185,54 @@ export default function Staff() {
         onSave={handleSaveStaff}
       />
 
-      <Modal isOpen={Boolean(pendingStatus)} onClose={() => setPendingStatus(null)} title={pendingStatus?.status === "Active" ? "Set staff member on leave?" : "Reactivate staff member?"} actions={<><GhostButton onClick={() => setPendingStatus(null)}>Cancel</GhostButton><PrimaryButton onClick={() => pendingStatus && void updateStatus(pendingStatus)}>{pendingStatus?.status === "Active" ? "Set on leave" : "Reactivate"}</PrimaryButton></>}>
+      <Modal
+        isOpen={Boolean(pendingStatus)}
+        onClose={() => setPendingStatus(null)}
+        title={
+          pendingStatus?.status === "Active"
+            ? "Set staff member on leave?"
+            : "Reactivate staff member?"
+        }
+        actions={
+          <>
+            <GhostButton onClick={() => setPendingStatus(null)}>
+              Cancel
+            </GhostButton>
+            <PrimaryButton
+              onClick={() => pendingStatus && void updateStatus(pendingStatus)}
+            >
+              {pendingStatus?.status === "Active"
+                ? "Set on leave"
+                : "Reactivate"}
+            </PrimaryButton>
+          </>
+        }
+      >
         {pendingStatus && <>Confirm status change for {pendingStatus.name}?</>}
       </Modal>
-      <Modal isOpen={Boolean(pendingDelete)} onClose={() => setPendingDelete(null)} title="Delete staff member?" actions={<><GhostButton onClick={() => setPendingDelete(null)}>Cancel</GhostButton><PrimaryButton onClick={() => pendingDelete && void deleteStaff(pendingDelete)}>Delete</PrimaryButton></>}>
-        {pendingDelete && <>Are you sure you want to permanently delete {pendingDelete.name}? This action cannot be undone.</>}
+      <Modal
+        isOpen={Boolean(pendingDelete)}
+        onClose={() => setPendingDelete(null)}
+        title="Delete staff member?"
+        actions={
+          <>
+            <GhostButton onClick={() => setPendingDelete(null)}>
+              Cancel
+            </GhostButton>
+            <PrimaryButton
+              onClick={() => pendingDelete && void deleteStaff(pendingDelete)}
+            >
+              Delete
+            </PrimaryButton>
+          </>
+        }
+      >
+        {pendingDelete && (
+          <>
+            Are you sure you want to permanently delete {pendingDelete.name}?
+            This action cannot be undone.
+          </>
+        )}
       </Modal>
     </div>
   );

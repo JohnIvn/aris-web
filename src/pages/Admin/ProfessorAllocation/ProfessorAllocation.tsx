@@ -5,13 +5,30 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
+  type SelectHTMLAttributes,
 } from "react";
-import { Download, FileUp, Plus, Search, Trash2, X } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileUp,
+  MapPin,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiClient } from "@/services/apiClient";
 import {
   Badge,
   Card,
   GhostButton,
+  Modal,
   PageTitle,
   PrimaryButton,
 } from "@/components/ui";
@@ -128,6 +145,7 @@ type AllocationForm = {
 
 type ValidationRow = {
   index: number;
+  action?: "new" | "edited" | "error";
   errors: Record<string, string[]>;
   warnings?: string[];
   room_conflicts?: {
@@ -151,6 +169,14 @@ type ValidationResult = {
   rows: ValidationRow[];
   validCount: number;
   invalidCount: number;
+};
+
+type ConfirmationPrompt = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  resolve: (confirmed: boolean) => void;
 };
 
 type AllocationPage = {
@@ -330,11 +356,20 @@ function normalizeValidationResponse(value: unknown): ValidationResult | null {
             : [],
         ]),
       ) as Record<string, string[]>;
+      const action: ValidationRow["action"] =
+        row.action === "new"
+          ? "new"
+          : row.action === "edited"
+            ? "edited"
+            : row.action === "error"
+              ? "error"
+              : undefined;
       return {
         index:
           typeof row.index === "number" && Number.isInteger(row.index)
             ? row.index
             : index + 1,
+        action,
         errors,
         warnings: Array.isArray(row.warnings)
           ? row.warnings.filter(
@@ -377,6 +412,7 @@ const SEMESTERS = ["1st", "2nd", "Summer"];
 const ACADEMIC_YEARS = ["2025-2026", "2026-2027"];
 const YEARS = ["1", "2", "3", "4"];
 const SECTIONS = ["A", "B", "C", "D"];
+const IMPORT_PAGE_SIZE = 10;
 const FIELD_LABELS: Record<string, string> = {
   professor: "Professor",
   program: "Program",
@@ -523,10 +559,165 @@ function formattedTimestamp(value: string) {
   }).format(date);
 }
 
-function errorsSummary(errors: Record<string, string[]>) {
-  return Object.entries(errors).flatMap(([field, messages]) =>
-    messages.map((message) => `${FIELD_LABELS[field] ?? field}: ${message}`),
+type FormErrorGroup = {
+  title: string;
+  items: string[];
+};
+
+type ImportIssueKey =
+  | "duplicate"
+  | "schedule"
+  | "other-error"
+  | "room-time"
+  | "other-warning";
+
+type ImportIssueCategory = {
+  key: ImportIssueKey;
+  label: string;
+  severity: "high" | "low";
+  count: number;
+};
+
+const IMPORT_ISSUE_CATEGORIES: Omit<ImportIssueCategory, "count">[] = [
+  { key: "duplicate", label: "Duplicate allocation", severity: "high" },
+  { key: "schedule", label: "Professor schedule conflict", severity: "high" },
+  { key: "other-error", label: "Other required/invalid info", severity: "high" },
+  { key: "room-time", label: "Room/time warning", severity: "low" },
+  { key: "other-warning", label: "Other warning", severity: "low" },
+];
+
+function conciseScheduleConflict(message: string) {
+  const existingClass = message.match(
+    /^Professor .+? already teaches (.+?) Section (.+?) on (.+)\.$/,
   );
+  if (existingClass) {
+    return `${existingClass[1]} · Section ${existingClass[2]} · ${existingClass[3]}`;
+  }
+
+  const submittedClass = message.match(
+    /^Professor .+? has an overlapping class (.+?) on (.+?) in submitted row (\d+)\.$/,
+  );
+  if (submittedClass) {
+    return `${submittedClass[1]} · ${submittedClass[2]} · spreadsheet row ${submittedClass[3]}`;
+  }
+
+  return message;
+}
+
+function conciseDuplicateError(message: string) {
+  const duplicateSection = message.match(
+    /^Section (.+?) already has course (.+?) assigned in this term;.*$/,
+  );
+  if (duplicateSection) {
+    return `Section ${duplicateSection[1]} already has ${duplicateSection[2]} assigned this term.`;
+  }
+  if (/multiple spreadsheet rows target/i.test(message)) {
+    return "Multiple spreadsheet rows target the same allocation.";
+  }
+  if (/multiple existing allocations match/i.test(message)) {
+    return "Multiple existing allocations match this class and term.";
+  }
+  if (/only one course may be allocated/i.test(message)) {
+    return "Another course is already assigned to this section for the term.";
+  }
+  return message;
+}
+
+function importIssueKeys(validation: ValidationRow | null): Set<ImportIssueKey> {
+  const keys = new Set<ImportIssueKey>();
+  for (const group of formErrorGroups(validation)) {
+    if (group.title === "Duplicate allocation") keys.add("duplicate");
+    else if (group.title === "Professor schedule conflict")
+      keys.add("schedule");
+    else keys.add("other-error");
+  }
+
+  const roomConflicts = validation?.room_conflicts ?? [];
+  if (roomConflicts.length > 0) keys.add("room-time");
+  const conflictMessages = new Set(
+    roomConflicts.map((conflict) => conflict.message),
+  );
+  if (
+    (validation?.warnings ?? []).some(
+      (warning) => !conflictMessages.has(warning),
+    )
+  ) {
+    keys.add("other-warning");
+  }
+  return keys;
+}
+
+function importIssueCount(validation: ValidationRow | null) {
+  const groups = formErrorGroups(validation);
+  const roomConflicts = validation?.room_conflicts ?? [];
+  const conflictMessages = new Set(
+    roomConflicts.map((conflict) => conflict.message),
+  );
+  const otherWarnings = (validation?.warnings ?? []).filter(
+    (warning) => !conflictMessages.has(warning),
+  );
+  return (
+    groups.reduce((count, group) => count + group.items.length, 0) +
+    roomConflicts.length +
+    otherWarnings.length
+  );
+}
+
+function conciseRoomConflict(
+  conflict: NonNullable<ValidationRow["room_conflicts"]>[number],
+) {
+  const existingBooking = conflict.message.match(
+    /\bby (.+?)(?: \(Row \d+ of this file\))?\.?$/,
+  );
+  const existingDetails = existingBooking ? ` with ${existingBooking[1]}` : "";
+  return `Room ${conflict.value} is also booked on ${conflict.day_of_week} ${displayTime(conflict.start_time)}-${displayTime(conflict.end_time)}${existingDetails}.`;
+}
+
+function formErrorGroups(validation: ValidationRow | null): FormErrorGroup[] {
+  if (!validation) return [];
+
+  const duplicates: string[] = [];
+  const scheduleConflicts: string[] = [];
+  const otherErrors: string[] = [];
+  const structuredConflictMessages = new Set(
+    (validation.schedule_conflicts ?? [])
+      .filter((conflict) => conflict.kind === "professor")
+      .map((conflict) => conflict.message),
+  );
+
+  for (const conflict of validation.schedule_conflicts ?? []) {
+    if (conflict.kind === "professor") {
+      scheduleConflicts.push(conciseScheduleConflict(conflict.message));
+    }
+  }
+
+  for (const [field, messages] of Object.entries(validation.errors)) {
+    for (const message of messages) {
+      if (structuredConflictMessages.has(message)) continue;
+      if (
+        /already has course|duplicate|multiple spreadsheet rows target|multiple existing allocations match|only one course may be allocated/i.test(
+          message,
+        )
+      ) {
+        duplicates.push(conciseDuplicateError(message));
+      } else if (/overlap|already teaches/i.test(message)) {
+        scheduleConflicts.push(conciseScheduleConflict(message));
+      } else {
+        otherErrors.push(`${FIELD_LABELS[field] ?? field}: ${message}`);
+      }
+    }
+  }
+
+  const groups = [
+    { title: "Duplicate allocation", items: duplicates },
+    { title: "Professor schedule conflict", items: scheduleConflicts },
+    { title: "Other required or invalid details", items: otherErrors },
+  ];
+
+  return groups.flatMap(({ title, items }) => {
+    const uniqueItems = [...new Set(items)];
+    return uniqueItems.length ? [{ title, items: uniqueItems }] : [];
+  });
 }
 
 function roomConflictDescription(
@@ -540,6 +731,295 @@ function roomConflictDescription(
       : `Row ${conflictingRowNumber ?? conflict.conflict_row} of this file`;
   return `Row ${rowNumber} · Column Room · Value ${conflict.value} · ${conflict.day_of_week} ${displayTime(conflict.start_time)}-${displayTime(conflict.end_time)} · Conflicts with ${source}: ${conflict.message}`;
 }
+
+/* ───────────────────────── Design tokens (UI only) ───────────────────────── */
+
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3a7d4e]/30";
+const labelCls = "block text-[12px] font-medium text-[#44544a]";
+const hintCls = "mt-1 block text-[11px] font-normal text-[#829087]";
+const panelCls =
+  "border border-[#e3eae5] shadow-[0_1px_2px_rgba(16,32,20,0.04)]";
+const fieldCls = (invalid?: boolean) =>
+  `h-11 w-full rounded-xl border bg-white px-3 text-[13px] font-normal text-[#25342a] outline-none transition-colors placeholder:text-[#9aa59d] focus:border-[#3a7d4e] focus:ring-2 focus:ring-[#3a7d4e]/20 disabled:cursor-not-allowed disabled:bg-[#f4f6f4] disabled:text-[#9aa59d] sm:h-10 ${
+    invalid ? "border-red-400" : "border-[#dfe7e1] hover:border-[#c5d3c9]"
+  }`;
+
+const TYPE_STYLE: Record<Allocation["class_type"], string> = {
+  F2F: "bg-[#edf6ef] text-[#28633b] ring-[#cfe5d5]",
+  Hybrid: "bg-amber-50 text-amber-800 ring-amber-200",
+  Online: "bg-sky-50 text-sky-800 ring-sky-200",
+};
+
+function Select({
+  className = "",
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className="relative mt-1.5">
+      <select {...props} className={`${className} appearance-none pr-9`}>
+        {children}
+      </select>
+      <ChevronDown
+        size={15}
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#8a968e]"
+      />
+    </div>
+  );
+}
+
+function PanelHeader({
+  title,
+  subtitle,
+  onClose,
+  closeLabel,
+}: {
+  title: string;
+  subtitle: string;
+  onClose: () => void;
+  closeLabel: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-[16px] font-semibold text-[#17231a]">{title}</h2>
+        <p className="mt-1 text-[12px] leading-relaxed text-[#748178]">
+          {subtitle}
+        </p>
+      </div>
+      <button
+        type="button"
+        aria-label={closeLabel}
+        onClick={onClose}
+        className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[#728078] transition-colors hover:bg-[#f2f5f3] ${focusRing}`}
+      >
+        <X size={17} />
+      </button>
+    </div>
+  );
+}
+
+function TypeChip({ type }: { type: Allocation["class_type"] }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${TYPE_STYLE[type]}`}
+    >
+      {type}
+    </span>
+  );
+}
+
+function Avatar({ allocation }: { allocation: Allocation }) {
+  const initials =
+    `${allocation.firstname?.[0] ?? ""}${allocation.lastname?.[0] ?? ""}`.toUpperCase() ||
+    "?";
+  return (
+    <span
+      aria-hidden
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#e4f2e8] to-[#cfe5d5] text-[13px] font-semibold text-[#28633b]"
+    >
+      {initials}
+    </span>
+  );
+}
+
+function Chip({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center rounded-md bg-[#f1f5f2] px-2 py-0.5 text-[11px] font-medium text-[#44544a]">
+      {children}
+    </span>
+  );
+}
+
+function SelectFilter({
+  value,
+  onChange,
+  label,
+  children,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative min-w-0">
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={`h-10 w-full appearance-none truncate rounded-xl border pl-3 pr-8 text-[12px] transition-colors ${focusRing} ${
+          value
+            ? "border-[#3a7d4e] bg-[#f4faf6] font-medium text-[#28633b]"
+            : "border-[#dfe7e1] bg-white text-[#526257] hover:border-[#c5d3c9]"
+        }`}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        size={14}
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#8a968e]"
+      />
+    </div>
+  );
+}
+
+function ScheduleList({ allocation }: { allocation: Allocation }) {
+  const schedules = allocation.schedules ?? [];
+  if (!schedules.length)
+    return <p className="text-[12px] text-[#829087]">No schedule set</p>;
+  return (
+    <ul className="space-y-1">
+      {schedules.map((schedule) => (
+        <li
+          key={`${allocation.id}-${schedule.day_of_week}`}
+          className="flex items-center gap-2.5 text-[12px] text-[#35443a]"
+        >
+          <span className="w-11 shrink-0 rounded-md bg-white py-0.5 text-center text-[11px] font-semibold text-[#28633b] ring-1 ring-[#dfe7e1]">
+            {schedule.day_of_week.slice(0, 3)}
+          </span>
+          <span className="whitespace-nowrap tabular-nums">
+            {displayTime(schedule.start_time)} –{" "}
+            {displayTime(schedule.end_time ?? "")}
+          </span>
+          {schedule.hours ? (
+            <span className="ml-auto text-[11px] text-[#829087]">
+              {schedule.hours}h
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RowActions({
+  allocation,
+  onEdit,
+  onDelete,
+}: {
+  allocation: Allocation;
+  onEdit: (allocation: Allocation) => void;
+  onDelete: (allocation: Allocation) => void;
+}) {
+  return (
+    <div className="flex shrink-0 gap-1.5">
+      <button
+        type="button"
+        onClick={() => onEdit(allocation)}
+        className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#cfe5d5] bg-[#f4faf6] px-3 text-[12px] font-medium text-[#28633b] transition-colors hover:bg-[#e4f2e8] ${focusRing}`}
+      >
+        <Pencil size={13} /> Edit
+      </button>
+      <button
+        type="button"
+        onClick={() => onDelete(allocation)}
+        aria-label={`Delete ${allocation.course_code} allocation`}
+        className={`grid h-9 w-9 place-items-center rounded-lg border border-red-200 text-red-700 transition-colors hover:bg-red-50 ${focusRing}`}
+      >
+        <Trash2 size={15} />
+      </button>
+    </div>
+  );
+}
+
+function AllocationCard({
+  allocation,
+  onEdit,
+  onDelete,
+}: {
+  allocation: Allocation;
+  onEdit: (allocation: Allocation) => void;
+  onDelete: (allocation: Allocation) => void;
+}) {
+  return (
+    <article className="flex min-w-0 flex-col rounded-2xl border border-[#e3eae5] bg-white shadow-[0_1px_2px_rgba(16,32,20,0.04)] transition hover:border-[#c9dccd] hover:shadow-[0_8px_24px_-12px_rgba(40,99,59,0.35)]">
+      <header className="flex items-center gap-3 p-3 pb-2">
+        <Avatar allocation={allocation} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[14px] font-semibold text-[#17231a]">
+            {professorName(allocation)}
+          </h3>
+          <p className="truncate text-[11px] text-[#829087]">
+            {allocation.professor_email}
+          </p>
+        </div>
+        <TypeChip type={allocation.class_type} />
+      </header>
+
+      <div className="space-y-2 px-3 pb-3">
+        <div>
+          <p className="text-[13px] font-semibold leading-snug text-[#17231a]">
+            {allocation.course_code}
+          </p>
+          <p
+            title={allocation.course_title}
+            className="mt-0.5 line-clamp-1 text-[12px] leading-snug text-[#5d6c62]"
+          >
+            {allocation.course_title}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            <Chip>{allocation.program_code}</Chip>
+            <Chip>
+              Year {allocation.year_level} · Sec {allocation.section}
+            </Chip>
+            <Chip>{allocation.course_units} units</Chip>
+          </div>
+        </div>
+
+        <div className="rounded-xl border-l-[3px] border-[#3a7d4e] bg-[#f7f9f7] px-2.5 py-2">
+          <ScheduleList allocation={allocation} />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div className="flex min-w-0 items-start gap-1.5 text-[#44544a]">
+            <MapPin size={14} className="mt-0.5 shrink-0 text-[#3a7d4e]" />
+            <span className="truncate">{allocation.room || "No room"}</span>
+          </div>
+          <div className="flex min-w-0 items-start gap-1.5 text-[#44544a]">
+            <CalendarDays size={14} className="mt-0.5 shrink-0 text-[#3a7d4e]" />
+            <span className="truncate">
+              {allocation.academic_year}, {allocation.semester}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#edf1ee] px-3 py-2">
+        <span className="text-[10px] text-[#9aa59d]">
+          Updated {formattedTimestamp(allocation.updated_at)}
+        </span>
+        <RowActions
+          allocation={allocation}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      </footer>
+    </article>
+  );
+}
+
+function CardSkeleton() {
+  return (
+    <div className="animate-pulse space-y-4 rounded-2xl border border-[#e3eae5] bg-white p-4">
+      <div className="flex items-center gap-3">
+        <div className="h-10 w-10 rounded-full bg-[#eef3ef]" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3 w-2/3 rounded bg-[#eef3ef]" />
+          <div className="h-2.5 w-1/2 rounded bg-[#f3f6f4]" />
+        </div>
+      </div>
+      <div className="h-3 w-3/4 rounded bg-[#eef3ef]" />
+      <div className="h-16 rounded-xl bg-[#f3f6f4]" />
+    </div>
+  );
+}
+
+/* ───────────────────────────── Pickers ───────────────────────────── */
+
+const dropdownCls =
+  "absolute z-30 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-[#dfe7e1] bg-white p-1 shadow-[0_12px_32px_-12px_rgba(16,32,20,0.3)]";
 
 function SearchPicker({
   label,
@@ -573,7 +1053,7 @@ function SearchPicker({
       .includes(query.toLowerCase()),
   );
   return (
-    <label className="relative block text-[12px] font-medium text-[#526257]">
+    <label className={`relative ${labelCls}`}>
       <span>{label}</span>
       <input
         name={name}
@@ -607,10 +1087,10 @@ function SearchPicker({
             setOpen(false);
           }
         }}
-        className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal text-[#25342a] outline-none focus:border-[#3a7d4e] disabled:cursor-not-allowed disabled:bg-[#f4f6f4] ${error?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+        className={`mt-1.5 ${fieldCls(Boolean(error?.length))}`}
       />
       {open && (
-        <div className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-[#dfe7e1] bg-white py-1 shadow-lg">
+        <div className={dropdownCls}>
           {visible.length ? (
             visible.map((option, index) => (
               <button
@@ -622,28 +1102,26 @@ function SearchPicker({
                   setQuery("");
                   setOpen(false);
                 }}
-                className={`block w-full px-3 py-2 text-left text-[12px] hover:bg-[#f4f7f5] ${index === activeIndex ? "bg-[#f4f7f5]" : ""}`}
+                className={`block w-full rounded-lg px-3 py-2.5 text-left text-[12px] transition-colors hover:bg-[#f1f7f3] ${index === activeIndex ? "bg-[#edf6ef]" : ""}`}
               >
-                <span className="block text-[#25342a]">{option.label}</span>
+                <span className="block font-medium text-[#25342a]">
+                  {option.label}
+                </span>
                 {option.detail && (
-                  <span className="block text-[11px] text-[#829087]">
+                  <span className="mt-0.5 block text-[11px] text-[#829087]">
                     {option.detail}
                   </span>
                 )}
               </button>
             ))
           ) : (
-            <p className="px-3 py-2 text-[12px] text-[#829087]">
+            <p className="px-3 py-2.5 text-[12px] text-[#829087]">
               No matches found.
             </p>
           )}
         </div>
       )}
-      {helperText && (
-        <span className="mt-1 block text-[10px] font-normal text-[#829087]">
-          {helperText}
-        </span>
-      )}
+      {helperText && <span className={hintCls}>{helperText}</span>}
       {error?.map((message) => (
         <span className="mt-1 block text-[11px] text-red-700" key={message}>
           {message}
@@ -672,7 +1150,7 @@ function RoomPicker({
   const normalizedQuery = normalizeRoomValue(query);
   const queryIsKnown = rooms.some((item) => item.room === normalizedQuery);
   return (
-    <label className="relative block text-[12px] font-medium text-[#526257]">
+    <label className={`relative ${labelCls}`}>
       Room <span className="text-red-600">*</span>
       <input
         name="room"
@@ -701,28 +1179,31 @@ function RoomPicker({
             setOpen(false);
           }
         }}
-        className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal outline-none focus:border-[#3a7d4e] focus:ring-2 focus:ring-[#3a7d4e]/20 ${error?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+        className={`mt-1.5 ${fieldCls(Boolean(error?.length))}`}
       />
       {open && (
-        <div className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-[#dfe7e1] bg-white py-1 shadow-lg">
+        <div className={dropdownCls}>
           {visible.map((item) => (
             <button
               type="button"
               key={item.room}
-              disabled={item.occupied}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 onChange(item.room);
                 setQuery(item.room);
                 setOpen(false);
               }}
-              className="flex w-full items-center justify-between px-3 py-2 text-left text-[12px] hover:bg-[#f4f7f5] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-[12px] transition-colors hover:bg-[#f1f7f3]"
             >
-              <span>{item.room}</span>
+              <span className="font-medium text-[#25342a]">{item.room}</span>
               <span
-                className={item.occupied ? "text-red-700" : "text-[#748178]"}
+                className={
+                  item.occupied
+                    ? "rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800"
+                    : "rounded-full bg-[#edf6ef] px-2 py-0.5 text-[11px] text-[#28633b]"
+                }
               >
-                {item.occupied ? "Occupied" : "Available"}
+                {item.occupied ? "Booked (warning)" : "Available"}
               </span>
             </button>
           ))}
@@ -735,18 +1216,18 @@ function RoomPicker({
                 setQuery(normalizedQuery);
                 setOpen(false);
               }}
-              className="block w-full px-3 py-2 text-left text-[12px] text-[#28633b] hover:bg-[#f4f7f5]"
+              className="block w-full rounded-lg px-3 py-2.5 text-left text-[12px] font-medium text-[#28633b] hover:bg-[#f1f7f3]"
             >
               Use new room: {normalizedQuery}
             </button>
           )}
           {!visible.length && queryIsKnown && (
-            <p className="px-3 py-2 text-[12px] text-[#829087]">
-              This room is occupied at the selected time.
+            <p className="px-3 py-2.5 text-[12px] text-[#829087]">
+              This room has an overlapping booking; confirmation is required to proceed.
             </p>
           )}
           {!visible.length && !normalizedQuery && (
-            <p className="px-3 py-2 text-[12px] text-[#829087]">
+            <p className="px-3 py-2.5 text-[12px] text-[#829087]">
               No rooms have been used yet. Enter a new room.
             </p>
           )}
@@ -803,22 +1284,58 @@ export default function ProfessorAllocation() {
     professor_id: "",
     class_type: "",
   });
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const advancedFilterCount = [
+    filters.program_id,
+    filters.year_level,
+    filters.section,
+    filters.professor_id,
+    filters.class_type,
+  ].filter(Boolean).length;
   const [editingId, setEditingId] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [activePanel, setActivePanel] = useState<"form" | "roomSchedule">(
+    "form",
+  );
   const [form, setForm] = useState<AllocationForm>(emptyForm);
   const [formErrors, setFormErrors] = useState<Record<string, string[]>>({});
+  const [formValidation, setFormValidation] = useState<ValidationRow | null>(
+    null,
+  );
+  const [confirmation, setConfirmation] =
+    useState<ConfirmationPrompt | null>(null);
   const [liveErrors, setLiveErrors] = useState<Record<string, string[]>>({});
+  const [liveWarnings, setLiveWarnings] = useState<string[]>([]);
   const [formMessage, setFormMessage] = useState("");
-  const [roomConflictModalOpen, setRoomConflictModalOpen] = useState(false);
   const [formSaving, setFormSaving] = useState(false);
   const [importRows, setImportRows] = useState<ImportedRow[]>([]);
   const [importValidation, setImportValidation] =
     useState<ValidationResult | null>(null);
+  const [selectedImportRowIndex, setSelectedImportRowIndex] = useState<
+    number | null
+  >(null);
+  const [importIssueFilters, setImportIssueFilters] = useState<
+    ImportIssueKey[]
+  >([]);
+  const [importPage, setImportPage] = useState(1);
   const [importOnlyValid, setImportOnlyValid] = useState(false);
   const [importError, setImportError] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importComplete, setImportComplete] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
+
+  const requestConfirmation = (
+    prompt: Omit<ConfirmationPrompt, "resolve">,
+  ) =>
+    new Promise<boolean>((resolve) => {
+      setConfirmation({ ...prompt, resolve });
+    });
+
+  const resolveConfirmation = (confirmed: boolean) => {
+    const pending = confirmation;
+    setConfirmation(null);
+    pending?.resolve(confirmed);
+  };
   const [roomAvailability, setRoomAvailability] = useState<RoomAvailability[]>(
     [],
   );
@@ -1019,6 +1536,8 @@ export default function ProfessorAllocation() {
   }));
 
   const showCreateForm = () => {
+    setActivePanel("form");
+    if (formOpen && !editingId) return;
     setEditingId("");
     const term = detectTerm(new Date(), options.allocation_config);
     setForm(
@@ -1029,7 +1548,9 @@ export default function ProfessorAllocation() {
       }),
     );
     setFormErrors({});
+    setFormValidation(null);
     setLiveErrors({});
+    setLiveWarnings([]);
     setRoomAvailability([]);
     setRoomAvailabilityError("");
     setFormMessage("");
@@ -1037,6 +1558,7 @@ export default function ProfessorAllocation() {
   };
 
   const startEdit = (allocation: Allocation) => {
+    setActivePanel("form");
     setEditingId(allocation.id);
     setForm({
       professor: allocation.professor_id,
@@ -1054,7 +1576,9 @@ export default function ProfessorAllocation() {
       room: allocation.room ?? "",
     });
     setFormErrors({});
+    setFormValidation(null);
     setLiveErrors({});
+    setLiveWarnings([]);
     setRoomAvailability([]);
     setRoomAvailabilityError("");
     setFormMessage("");
@@ -1077,55 +1601,8 @@ export default function ProfessorAllocation() {
     setFormSaving(true);
     setFormMessage("");
     setFormErrors({});
+    setFormValidation(null);
     try {
-      const selectedRoom = normalizeRoomValue(form.room);
-      if (form.class_type !== "Online" && selectedRoom && selectedCourse) {
-        const hours = sessionHours(
-          Number(selectedCourse.units),
-          options.allocation_config,
-        );
-        const schedules = form.schedules.flatMap((schedule, index) => {
-          const end = endTime(schedule.start_time, hours[index] ?? 0);
-          return schedule.start_time && end
-            ? [
-                {
-                  day_of_week: schedule.day_of_week,
-                  start_time: schedule.start_time,
-                  end_time: end,
-                },
-              ]
-            : [];
-        });
-        if (schedules.length > 0 && schedules.length === form.schedules.length) {
-          const availability = await apiClient.post<unknown>(
-            "/professor-allocations/room-availability",
-            {
-              academic_year: form.academic_year,
-              semester: form.semester,
-              schedules,
-              exclude_id: editingId || undefined,
-            },
-          );
-          const rooms = asRecord(availability.data)?.rooms;
-          if (!Array.isArray(rooms)) {
-            throw new Error(
-              "Unexpected room availability response; expected a rooms array.",
-            );
-          }
-          const roomIsOccupied = objectArray<Record<string, unknown>>(
-            rooms,
-          ).some(
-            (room) =>
-              typeof room.room === "string" &&
-              normalizeRoomValue(room.room) === selectedRoom &&
-              room.occupied === true,
-          );
-          if (roomIsOccupied) {
-            setRoomConflictModalOpen(true);
-            return;
-          }
-        }
-      }
       const body = {
         rows: [
           {
@@ -1147,11 +1624,25 @@ export default function ProfessorAllocation() {
         );
       }
       if (validation.invalidCount) {
-        const errors = validation.rows[0]?.errors ?? {};
+        const row = validation.rows[0] ?? null;
+        const errors = row?.errors ?? {};
+        setFormValidation(row);
         setFormErrors(errors);
         focusFirstInvalid(errors);
         setFormMessage("Please correct all highlighted fields before saving.");
         return;
+      }
+      const roomConflicts = validation.rows.flatMap(
+        (row) => row.room_conflicts ?? [],
+      );
+      setLiveWarnings(roomConflicts.map((conflict) => conflict.message));
+      if (roomConflicts.length > 0) {
+        const proceed = await requestConfirmation({
+          title: "Room/time warning",
+          message: `${roomConflicts.length} low-severity room/time conflict(s) were found. Save this allocation anyway?`,
+          confirmLabel: "Save anyway",
+        });
+        if (!proceed) return;
       }
       if (editingId) {
         await apiClient.patch(`/professor-allocations/${editingId}`, body);
@@ -1174,6 +1665,7 @@ export default function ProfessorAllocation() {
           }),
         );
         setFormErrors({});
+        setFormValidation(null);
         setLiveErrors({});
       } else {
         setFormOpen(false);
@@ -1183,8 +1675,10 @@ export default function ProfessorAllocation() {
     } catch (error) {
       const validation = validationFromError(error);
       if (validation?.rows[0]) {
-        setFormErrors(validation.rows[0].errors);
-        focusFirstInvalid(validation.rows[0].errors);
+        const row = validation.rows[0];
+        setFormValidation(row);
+        setFormErrors(row.errors);
+        focusFirstInvalid(row.errors);
       }
       setFormMessage(errorMessage(error));
     } finally {
@@ -1194,12 +1688,13 @@ export default function ProfessorAllocation() {
   };
 
   const removeAllocation = async (allocation: Allocation) => {
-    if (
-      !window.confirm(
-        `Delete the ${allocation.course_code} allocation for Section ${allocation.section}?`,
-      )
-    )
-      return;
+    const proceed = await requestConfirmation({
+      title: "Delete allocation?",
+      message: `Delete the ${allocation.course_code} allocation for Section ${allocation.section}?`,
+      confirmLabel: "Delete allocation",
+      destructive: true,
+    });
+    if (!proceed) return;
     try {
       await apiClient.delete(`/professor-allocations/${allocation.id}`);
       reload();
@@ -1212,6 +1707,9 @@ export default function ProfessorAllocation() {
     setImportRows([]);
     setImportValidation(null);
     setImportOnlyValid(false);
+    setSelectedImportRowIndex(null);
+    setImportIssueFilters([]);
+    setImportPage(1);
     setImportError("");
     setImportComplete("");
     if (fileInput.current) fileInput.current.value = "";
@@ -1221,13 +1719,16 @@ export default function ProfessorAllocation() {
     if (!file) return;
     setImportError("");
     setImportComplete("");
+    setSelectedImportRowIndex(null);
+    setImportIssueFilters([]);
+    setImportPage(1);
     setImportBusy(true);
     try {
       const parsed = await parseAllocationFile(file);
       setImportRows(parsed);
       const checked = await apiClient.post<unknown>(
         "/professor-allocations/validate",
-        { rows: parsed },
+        { rows: parsed, import_mode: true },
       );
       const validation = normalizeValidationResponse(checked.data);
       if (!validation) {
@@ -1251,17 +1752,30 @@ export default function ProfessorAllocation() {
       (importValidation.invalidCount > 0 && !importOnlyValid)
     )
       return;
+    const roomConflictCount = importValidation.rows.reduce(
+      (count, row) => count + (row.room_conflicts?.length ?? 0),
+      0,
+    );
+    if (roomConflictCount > 0) {
+      const proceed = await requestConfirmation({
+        title: "Room/time warnings",
+        message: `${roomConflictCount} low-severity room/time conflict(s) were found. Import the valid rows anyway?`,
+        confirmLabel: "Import anyway",
+      });
+      if (!proceed) return;
+    }
     setImportBusy(true);
     setImportError("");
     try {
       const response = await apiClient.post<{
         inserted: number;
+        updated: number;
         skipped: number;
       }>("/professor-allocations/import", {
         rows: importRows,
         import_only_valid: importOnlyValid,
       });
-      const completionMessage = `Imported ${response.data.inserted} allocation${response.data.inserted === 1 ? "" : "s"}; skipped ${response.data.skipped} invalid row${response.data.skipped === 1 ? "" : "s"}.`;
+      const completionMessage = `Added ${response.data.inserted} new allocation${response.data.inserted === 1 ? "" : "s"}; updated ${response.data.updated} existing allocation${response.data.updated === 1 ? "" : "s"}; skipped ${response.data.skipped} error row${response.data.skipped === 1 ? "" : "s"}.`;
       reload();
       resetImport();
       setImportComplete(completionMessage);
@@ -1329,7 +1843,9 @@ export default function ProfessorAllocation() {
   ) => {
     setForm((current) => ({ ...current, [key]: value }));
     setFormErrors((current) => ({ ...current, [key]: [] }));
+    setFormValidation(null);
     setLiveErrors((current) => ({ ...current, [key]: [] }));
+    setLiveWarnings([]);
     setFormMessage("");
   };
 
@@ -1345,6 +1861,7 @@ export default function ProfessorAllocation() {
       !form.semester
     ) {
       setLiveErrors({});
+      setLiveWarnings([]);
       return;
     }
     const expectedDays = sessionHours(
@@ -1359,6 +1876,7 @@ export default function ProfessorAllocation() {
       )
     ) {
       setLiveErrors({});
+      setLiveWarnings([]);
       return;
     }
     let active = true;
@@ -1386,6 +1904,11 @@ export default function ProfessorAllocation() {
             return;
           }
           setLiveErrors(validation.rows[0]?.errors ?? {});
+          setLiveWarnings(
+            (validation.rows[0]?.room_conflicts ?? []).map(
+              (conflict) => conflict.message,
+            ),
+          );
           setFormMessage("");
         })
         .catch((error: unknown) => {
@@ -1492,6 +2015,7 @@ export default function ProfessorAllocation() {
   ]);
 
   const displayedErrors = { ...liveErrors, ...formErrors };
+  const groupedFormErrors = formErrorGroups(formValidation);
   const requiredHours = selectedCourse
     ? sessionHours(Number(selectedCourse.units), options.allocation_config)
     : [];
@@ -1572,17 +2096,126 @@ export default function ProfessorAllocation() {
     }
     return report;
   }, [importRows, importValidation]);
+  const selectedImportRow =
+    selectedImportRowIndex === null
+      ? null
+      : importRows[selectedImportRowIndex] ?? null;
+  const selectedImportValidation =
+    selectedImportRowIndex === null
+      ? null
+      : (importValidationByRow.get(selectedImportRowIndex + 1) ?? null);
+  const selectedImportErrorGroups = formErrorGroups(selectedImportValidation);
+  const selectedImportRoomConflicts =
+    selectedImportValidation?.room_conflicts ?? [];
+  const selectedImportConflictMessages = new Set(
+    selectedImportRoomConflicts.map((conflict) => conflict.message),
+  );
+  const selectedImportWarnings = (selectedImportValidation?.warnings ?? []).filter(
+    (warning) => !selectedImportConflictMessages.has(warning),
+  );
+  const importIssueCategories = useMemo(() => {
+    const categoryCounts = new Map<ImportIssueKey, number>(
+      IMPORT_ISSUE_CATEGORIES.map((category) => [category.key, 0]),
+    );
+    for (const validation of importValidation?.rows ?? []) {
+      for (const key of importIssueKeys(validation)) {
+        categoryCounts.set(key, (categoryCounts.get(key) ?? 0) + 1);
+      }
+    }
+
+    return IMPORT_ISSUE_CATEGORIES.map((category) => ({
+      ...category,
+      count: categoryCounts.get(category.key) ?? 0,
+    })).sort((left, right) => {
+      const byFrequency = right.count - left.count;
+      if (byFrequency !== 0) return byFrequency;
+      if (left.severity !== right.severity)
+        return left.severity === "high" ? -1 : 1;
+      return (
+        IMPORT_ISSUE_CATEGORIES.findIndex(
+          (category) => category.key === left.key,
+        ) -
+        IMPORT_ISSUE_CATEGORIES.findIndex(
+          (category) => category.key === right.key,
+        )
+      );
+    });
+  }, [importValidation]);
+  const visibleImportRows = useMemo(
+    () =>
+      importRows
+        .map((row, index) => {
+          const validation = importValidationByRow.get(index + 1) ?? null;
+          return {
+            row,
+            index,
+            issueKeys: importIssueKeys(validation),
+            issueCount: importIssueCount(validation),
+          };
+        })
+        .filter(
+          (item) =>
+            importIssueFilters.length === 0 ||
+            importIssueFilters.some((key) => item.issueKeys.has(key)),
+        )
+        .sort(
+          (left, right) =>
+            right.issueCount - left.issueCount ||
+            left.row.rowNumber - right.row.rowNumber,
+        ),
+    [importRows, importValidationByRow, importIssueFilters],
+  );
+  const importPageCount = Math.max(
+    1,
+    Math.ceil(visibleImportRows.length / IMPORT_PAGE_SIZE),
+  );
+  const currentImportPage = Math.min(importPage, importPageCount);
+  const paginatedImportRows = useMemo(() => {
+    const start = (currentImportPage - 1) * IMPORT_PAGE_SIZE;
+    return visibleImportRows.slice(start, start + IMPORT_PAGE_SIZE);
+  }, [visibleImportRows, currentImportPage]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PageTitle
         title="Professor Subject Allocation"
         subtitle="Assign instructors to curriculum sections and manage class schedules."
         action={
-          <>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
             <GhostButton
+              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              onClick={() => void exportAllocations()}
+              disabled={exportBusy}
+            >
+              <Download size={15} />{" "}
+              <span className="sm:hidden">
+                {exportBusy ? "Exporting…" : "Export"}
+              </span>
+              <span className="hidden sm:inline">
+                {exportBusy ? "Exporting…" : "Export Excel"}
+              </span>
+            </GhostButton>
+            <GhostButton
+              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              onClick={() => void downloadAllocationTemplate()}
+            >
+              <Download size={15} />
+              <span className="sm:hidden">Template</span>
+              <span className="hidden sm:inline">Template</span>
+            </GhostButton>
+            <GhostButton
+              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              onClick={() => fileInput.current?.click()}
+            >
+              <FileUp size={15} />
+              <span className="sm:hidden">Import</span>
+              <span className="hidden sm:inline">Import Excel</span>
+            </GhostButton>
+            <GhostButton
+              className="w-full justify-center whitespace-nowrap sm:w-auto"
               onClick={() => {
                 const term = detectTerm(new Date(), options.allocation_config);
+                setActivePanel("roomSchedule");
                 setRoomScheduleRoom(options.rooms[0] ?? "");
                 setRoomScheduleAcademicYear("2026-2027");
                 setRoomScheduleSemester(term.semester);
@@ -1591,23 +2224,13 @@ export default function ProfessorAllocation() {
             >
               Room Schedule
             </GhostButton>
-            <GhostButton
-              onClick={() => void exportAllocations()}
-              disabled={exportBusy}
+            <PrimaryButton
+              className="col-span-2 w-full justify-center whitespace-nowrap sm:col-span-1 sm:w-auto"
+              onClick={showCreateForm}
             >
-              <Download size={15} />{" "}
-              {exportBusy ? "Exporting…" : "Export Excel"}
-            </GhostButton>
-            <GhostButton onClick={() => void downloadAllocationTemplate()}>
-              <Download size={15} /> Download Template
-            </GhostButton>
-            <GhostButton onClick={() => fileInput.current?.click()}>
-              <FileUp size={15} /> Import Excel
-            </GhostButton>
-            <PrimaryButton onClick={showCreateForm}>
               <Plus size={16} /> New Allocation
             </PrimaryButton>
-          </>
+          </div>
         }
       />
       <input
@@ -1621,9 +2244,9 @@ export default function ProfessorAllocation() {
       {(loadError || optionsError) && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800"
         >
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             {loadError && <p>{loadError}</p>}
             {optionsError && <p>{optionsError}</p>}
           </div>
@@ -1635,52 +2258,39 @@ export default function ProfessorAllocation() {
       {importComplete && (
         <p
           role="status"
-          className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-[13px] text-green-800"
+          className="rounded-2xl border border-[#cfe5d5] bg-[#edf6ef] px-4 py-3 text-[13px] text-[#28633b]"
         >
           {importComplete}
         </p>
       )}
 
       {(importBusy || importRows.length > 0 || importError) && (
-        <Card className="space-y-4 border border-[#dfe7e1]">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[#17231a]">
-                Excel Import Preview
-              </h2>
-              <p className="mt-1 text-[12px] text-[#748178]">
-                Upload → Parse → Validate → Preview → Confirm → Commit. No
-                records are saved before confirmation.
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Close import preview"
-              onClick={resetImport}
-              className="rounded-lg p-2 text-[#728078] hover:bg-[#f2f5f3]"
-            >
-              <X size={17} />
-            </button>
-          </div>
+        <Card className={`space-y-4 ${panelCls}`}>
+          <PanelHeader
+            title="Excel Import Preview"
+            subtitle="Upload → Parse → Validate → Preview → Confirm → Commit. No records are saved before confirmation."
+            closeLabel="Close import preview"
+            onClose={resetImport}
+          />
           {importBusy && (
-            <p className="text-[13px] text-[#526257]">
+            <p className="animate-pulse text-[13px] text-[#526257]">
               Processing the workbook…
             </p>
           )}
           {importError && (
             <p
               role="alert"
-              className="rounded-lg bg-red-50 p-3 text-[12px] text-red-800"
+              className="rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] text-red-800"
             >
               {importError}
             </p>
           )}
           {importValidation && (
             <>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="green">{importValidation.validCount} valid</Badge>
                 <Badge tone={importValidation.invalidCount ? "red" : "gray"}>
-                  {importValidation.invalidCount} with errors
+                  {importValidation.invalidCount} high-severity error(s)
                 </Badge>
                 <Badge>{importRows.length} rows total</Badge>
                 {importValidation.rows.some((row) => row.warnings?.length) && (
@@ -1702,182 +2312,373 @@ export default function ProfessorAllocation() {
                   </GhostButton>
                 )}
               </div>
-              {importValidation.invalidCount > 0 && (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] text-red-900">
-                  <p className="font-semibold">
-                    Validation results — {importValidation.invalidCount} row(s)
-                    need attention.
-                  </p>
-                  <div className="mt-2 max-h-44 space-y-2 overflow-auto">
-                    {importValidation.rows
-                      .filter((row) => Object.keys(row.errors ?? {}).length)
-                      .map((result) => (
-                        <p key={result.index}>
-                          <strong>
-                            Spreadsheet row{" "}
-                            {importRows[result.index - 1]?.rowNumber ??
-                              result.index + 1}
-                            :
-                          </strong>{" "}
-                          {errorsSummary(result.errors).join(" · ")}
-                        </p>
-                      ))}
+              <div className="rounded-xl border border-[#e3eae5] bg-[#fafbfa] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[12px] font-semibold text-[#35443a]">
+                      Filter by issue type
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#829087]">
+                      Most common issues appear first. Multiple filters show
+                      rows with any selected issue.
+                    </p>
                   </div>
+                  {importIssueFilters.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportIssueFilters([]);
+                        setImportPage(1);
+                      }}
+                      className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[#28633b] hover:bg-[#edf6ef]"
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
-              )}
-              <div className="overflow-auto rounded-xl border border-[#e5ebe6]">
-                <table className="min-w-[900px] w-full text-left text-[11px]">
-                  <thead className="bg-[#f7f9f7] text-[#68766d]">
+                <div className="mt-3 grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
+                  {importIssueCategories.map((category) => (
+                    <label
+                      key={category.key}
+                      className={`inline-flex w-full cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] lg:w-auto ${
+                        category.count === 0
+                          ? "cursor-not-allowed border-[#edf1ee] bg-white text-[#9aa59d]"
+                          : importIssueFilters.includes(category.key)
+                            ? "border-[#3a7d4e] bg-[#edf6ef] text-[#28633b]"
+                            : "border-[#e3eae5] bg-white text-[#526257] hover:border-[#c5d3c9]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={importIssueFilters.includes(category.key)}
+                        disabled={category.count === 0}
+                        onChange={(event) => {
+                          setImportPage(1);
+                          setImportIssueFilters((current) =>
+                            event.target.checked
+                              ? [...current, category.key]
+                              : current.filter((key) => key !== category.key),
+                          );
+                        }}
+                        className="h-3.5 w-3.5 accent-[#3a7d4e]"
+                      />
+                      <span>
+                        {category.label}{" "}
+                        <strong className="tabular-nums">
+                          {category.count}
+                        </strong>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2 lg:hidden">
+                {visibleImportRows.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#d5e0d8] px-3 py-8 text-center text-[12px] text-[#829087]">
+                    {importIssueFilters.length > 0
+                      ? "No rows match the selected issue filters."
+                      : "No allocation rows are available in this preview."}
+                  </p>
+                ) : (
+                  paginatedImportRows.map(({ row, index, issueKeys }) => {
+                    const validationRow = importValidationByRow.get(
+                      index + 1,
+                    );
+                    const hasErrors = Object.keys(
+                      validationRow?.errors ?? {},
+                    ).length > 0;
+                    const action =
+                      validationRow?.action ?? (hasErrors ? "error" : "new");
+                    const hasIssues = issueKeys.size > 0;
+                    return (
+                      <article
+                        key={row.rowNumber}
+                        className={`rounded-xl border p-3 ${
+                          hasErrors
+                            ? "border-red-200 bg-red-50/50"
+                            : (validationRow?.warnings?.length ?? 0) > 0
+                              ? "border-amber-200 bg-amber-50/50"
+                              : "border-[#e3eae5] bg-white"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#829087]">
+                              Spreadsheet row {row.rowNumber}
+                            </p>
+                            <h3 className="mt-0.5 truncate text-[13px] font-semibold text-[#17231a]">
+                              {row.professor}
+                            </h3>
+                            <p className="mt-1 break-words text-[11px] leading-snug text-[#526257]">
+                              {row.course} · {row.program} · Year{" "}
+                              {row.year_level}, Section {row.section}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1">
+                            {action === "error" ? (
+                              <Badge tone="red">Error</Badge>
+                            ) : action === "edited" ? (
+                              <Badge tone="gray">Edited</Badge>
+                            ) : (
+                              <Badge tone="green">New</Badge>
+                            )}
+                            {(validationRow?.room_conflicts?.length ?? 0) >
+                              0 && <Badge tone="amber">Warning</Badge>}
+                          </div>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[#e3eae5] pt-3">
+                          {importIssueCategories.map((category) => {
+                            const hasIssue = issueKeys.has(category.key);
+                            return (
+                              <div
+                                key={category.key}
+                                className="flex min-w-0 items-center gap-1.5"
+                              >
+                                <span
+                                  role="img"
+                                  aria-label={
+                                    hasIssue
+                                      ? `${category.label} detected`
+                                      : `${category.label} not detected`
+                                  }
+                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                                    hasIssue
+                                      ? category.severity === "high"
+                                        ? "bg-red-100 text-red-700"
+                                        : "bg-amber-100 text-amber-700"
+                                      : "text-[#c0c9c3]"
+                                  }`}
+                                >
+                                  {hasIssue ? "✓" : "—"}
+                                </span>
+                                <span className="min-w-0 text-[10px] leading-tight text-[#526257]">
+                                  {category.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {hasIssues && (
+                          <div className="mt-3 flex justify-end border-t border-[#e3eae5] pt-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedImportRowIndex(index)
+                              }
+                              className="rounded-lg px-3 py-1.5 text-[11px] font-semibold text-[#28633b] hover:bg-[#edf6ef]"
+                            >
+                              View details
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+              <div className="hidden overflow-auto rounded-2xl border border-[#e3eae5] lg:block">
+                <table className="w-full min-w-[760px] text-left text-[11px]">
+                  <thead className="sticky top-0 bg-[#f4f8f5] text-[#5d6c62]">
                     <tr>
-                      {[
-                        "Result",
-                        "Row",
-                        "Professor",
-                        "Program",
-                        "Course",
-                        "Year / Section",
-                        "AY / Semester",
-                        "Class Type",
-                        "Room",
-                        "Schedule starts",
-                        "Errors",
-                      ].map((heading) => (
-                        <th key={heading} className="px-3 py-2 font-semibold">
-                          {heading}
+                      <th className="px-3 py-2.5 font-semibold">Result</th>
+                      <th className="px-3 py-2.5 font-semibold">Row</th>
+                      <th className="px-3 py-2.5 font-semibold">Professor</th>
+                      <th className="px-3 py-2.5 font-semibold">
+                        Course / section
+                      </th>
+                      {importIssueCategories.map((category) => (
+                        <th
+                          key={category.key}
+                          title={`${category.label} · ${category.severity === "high" ? "high" : "low"} severity · ${category.count} row(s)`}
+                          className="max-w-32 px-2 py-2.5 text-center font-semibold"
+                        >
+                          <span className="block leading-tight">
+                            {category.label}
+                          </span>
+                          <span
+                            className={`mt-1 block text-[9px] font-medium ${
+                              category.severity === "high"
+                                ? "text-red-700"
+                                : "text-amber-700"
+                            }`}
+                          >
+                            {category.severity === "high"
+                              ? "High severity"
+                              : "Low severity"}
+                          </span>
                         </th>
                       ))}
+                      <th className="px-3 py-2.5 font-semibold">Details</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {importRows.map((row, index) => {
+                    {visibleImportRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5 + importIssueCategories.length}
+                          className="px-3 py-8 text-center text-[#829087]"
+                        >
+                          {importIssueFilters.length > 0
+                            ? "No rows match the selected issue filters."
+                            : "No allocation rows are available in this preview."}
+                        </td>
+                      </tr>
+                    ) : (
+                      paginatedImportRows.map(({ row, index, issueKeys }) => {
                       const validationRow = importValidationByRow.get(
                         index + 1,
                       );
                       const rowErrors = validationRow?.errors ?? {};
                       const hasErrors = Object.keys(rowErrors).length > 0;
+                      const action =
+                        validationRow?.action ?? (hasErrors ? "error" : "new");
                       const rowWarnings = validationRow?.warnings ?? [];
-                      const roomConflicts = validationRow?.room_conflicts ?? [];
-                      const conflictMessages = new Set(
-                        roomConflicts.map((conflict) => conflict.message),
-                      );
-                      const regularErrors = Object.entries(rowErrors).flatMap(
-                        ([field, messages]) =>
-                          messages
-                            .filter((message) => !conflictMessages.has(message))
-                            .map(
-                              (message) =>
-                                `${FIELD_LABELS[field] ?? field}: ${message}`,
-                            ),
-                      );
-                      const conflictDetails = roomConflicts.map((conflict) =>
-                        roomConflictDescription(
-                          conflict,
-                          row.rowNumber,
-                          conflict.conflict_source === "file" &&
-                            conflict.conflict_row
-                            ? importRows[conflict.conflict_row - 1]?.rowNumber
-                            : undefined,
-                        ),
-                      );
-                      const importProgram = options.programs.find(
-                        (item) =>
-                          item.code.toLowerCase() === row.program.toLowerCase(),
-                      );
-                      const courseUnits = options.courses.find((item) => {
-                        const sameDepartment =
-                          importProgram?.department_id && item.department_id
-                            ? importProgram.department_id === item.department_id
-                            : Boolean(importProgram?.department_name) &&
-                              importProgram?.department_name
-                                ?.trim()
-                                .toLowerCase() ===
-                                item.department_name?.trim().toLowerCase();
-                        return (
-                          item.code.toLowerCase() ===
-                            row.course.toLowerCase() && sameDepartment
-                        );
-                      })?.units;
-                      const importedHours = courseUnits
-                        ? sessionHours(
-                            Number(courseUnits),
-                            options.allocation_config,
-                          )
-                        : [];
+                      const hasIssues = issueKeys.size > 0;
                       return (
                         <tr
                           key={row.rowNumber}
                           className={`border-t border-[#edf1ee] align-top ${hasErrors ? "bg-red-50/60" : rowWarnings.length ? "bg-amber-50/60" : ""}`}
                         >
-                          <td className="px-3 py-2">
-                            {hasErrors ? (
-                              <Badge tone="red">Error</Badge>
-                            ) : rowWarnings.length ? (
-                              <Badge tone="amber">Warning</Badge>
+                          <td className="space-y-1 whitespace-nowrap px-3 py-2.5">
+                            {action === "error" ? (
+                              <Badge tone="red">Error Allocation</Badge>
+                            ) : action === "edited" ? (
+                              <Badge tone="gray">Edited Allocation</Badge>
                             ) : (
-                              <Badge tone="green">Valid</Badge>
+                              <Badge tone="green">New Allocation</Badge>
+                            )}
+                            {rowWarnings.length > 0 && (
+                              <Badge tone="amber">Low severity</Badge>
                             )}
                           </td>
-                          <td className="px-3 py-2">{row.rowNumber}</td>
-                          <td className="px-3 py-2">{row.professor}</td>
-                          <td className="px-3 py-2">{row.program}</td>
-                          <td className="px-3 py-2">{row.course}</td>
-                          <td className="px-3 py-2">
-                            {row.year_level} / {row.section}
+                          <td className="px-3 py-2.5">{row.rowNumber}</td>
+                          <td className="max-w-40 px-3 py-2.5 font-medium text-[#25342a]">
+                            <span className="block truncate">{row.professor}</span>
                           </td>
-                          <td className="px-3 py-2">
-                            {row.academic_year} / {row.semester}
+                          <td className="px-3 py-2.5">
+                            <span className="block font-medium text-[#25342a]">
+                              {row.course}
+                            </span>
+                            <span className="block text-[10px] text-[#829087]">
+                              {row.program} · Year {row.year_level} · Section{" "}
+                              {row.section}
+                            </span>
                           </td>
-                          <td className="px-3 py-2">{row.class_type}</td>
-                          <td className="px-3 py-2">{row.room || "—"}</td>
-                          <td className="px-3 py-2">
-                            {row.schedules
-                              .map((schedule, scheduleIndex) => {
-                                const end = endTime(
-                                  schedule.start_time,
-                                  importedHours[scheduleIndex] ?? 0,
-                                );
-                                return `${schedule.day_of_week} ${displayTime(schedule.start_time)}-${displayTime(end)} (${importedHours[scheduleIndex] ?? 0}h)`;
-                              })
-                              .join(" · ") || "—"}
-                          </td>
-                          <td className="max-w-72 px-3 py-2 text-red-800">
-                            {[
-                              ...regularErrors,
-                              ...conflictDetails,
-                              ...rowWarnings.map(
-                                (warning) => `Warning: ${warning}`,
-                              ),
-                            ].join("; ") || "—"}
+                          {importIssueCategories.map((category) => {
+                            const hasIssue = issueKeys.has(category.key);
+                            return (
+                              <td
+                                key={category.key}
+                                className="px-2 py-2.5 text-center"
+                              >
+                                <span
+                                  role="img"
+                                  aria-label={
+                                    hasIssue
+                                      ? `${category.label} detected`
+                                      : `${category.label} not detected`
+                                  }
+                                  title={
+                                    hasIssue
+                                      ? `${category.label} detected`
+                                      : undefined
+                                  }
+                                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[13px] font-bold ${
+                                    hasIssue
+                                      ? category.severity === "high"
+                                        ? "bg-red-100 text-red-700"
+                                        : "bg-amber-100 text-amber-700"
+                                      : "text-[#c0c9c3]"
+                                  }`}
+                                >
+                                  {hasIssue ? "✓" : "—"}
+                                </span>
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-2.5">
+                            {hasIssues ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedImportRowIndex(index)
+                                }
+                                className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[#28633b] hover:bg-[#edf6ef]"
+                              >
+                                View
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-[#829087]">
+                                —
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );
-                    })}
+                    })
+                    )}
                   </tbody>
                 </table>
               </div>
+              {visibleImportRows.length > 0 && (
+                <div className="flex flex-col gap-3 border-t border-[#edf1ee] pt-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-center text-[11px] text-[#728078] sm:text-left">
+                    Showing {(currentImportPage - 1) * IMPORT_PAGE_SIZE + 1}–
+                    {Math.min(
+                      currentImportPage * IMPORT_PAGE_SIZE,
+                      visibleImportRows.length,
+                    )}{" "}
+                    of {visibleImportRows.length} results · Page{" "}
+                    {currentImportPage} of {importPageCount}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:flex">
+                    <GhostButton
+                      className="w-full justify-center sm:w-auto"
+                      disabled={currentImportPage <= 1}
+                      onClick={() =>
+                        setImportPage((current) => Math.max(1, current - 1))
+                      }
+                    >
+                      <ChevronLeft size={14} /> Previous
+                    </GhostButton>
+                    <GhostButton
+                      className="w-full justify-center sm:w-auto"
+                      disabled={currentImportPage >= importPageCount}
+                      onClick={() =>
+                        setImportPage((current) =>
+                          Math.min(importPageCount, current + 1),
+                        )
+                      }
+                    >
+                      Next <ChevronRight size={14} />
+                    </GhostButton>
+                  </div>
+                </div>
+              )}
               {importValidation.invalidCount > 0 && (
-                <label className="flex items-start gap-2 text-[12px] text-[#35443a]">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e3eae5] bg-[#fafbfa] p-3 text-[12px] text-[#35443a]">
                   <input
                     type="checkbox"
                     checked={importOnlyValid}
                     onChange={(event) =>
                       setImportOnlyValid(event.target.checked)
                     }
-                    className="mt-0.5 accent-[#3a7d4e]"
+                    className="mt-0.5 h-4 w-4 accent-[#3a7d4e]"
                   />
                   <span>
                     <strong>Import only valid rows</strong> — commit{" "}
                     {importValidation.validCount} valid row(s) and skip{" "}
-                    {importValidation.invalidCount} row(s) with errors.
+                    {importValidation.invalidCount} row(s) with high-severity errors.
                   </span>
                 </label>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#edf1ee] pt-3">
-                <p className="text-[11px] text-[#728078]">
+              <div className="flex flex-col gap-3 border-t border-[#edf1ee] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[11px] leading-relaxed text-[#728078]">
                   Default mode is all-or-nothing. Any invalid row prevents the
                   entire import.
                 </p>
                 <PrimaryButton
+                  className="w-full justify-center sm:w-auto"
                   onClick={() => void confirmImport()}
                   disabled={
                     importBusy ||
@@ -1893,81 +2694,71 @@ export default function ProfessorAllocation() {
         </Card>
       )}
 
+      <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       {roomScheduleOpen && (
-        <Card className="space-y-4 border border-[#dfe7e1]">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[#17231a]">
-                Room Schedule
-              </h2>
-              <p className="mt-1 text-[12px] text-[#748178]">
-                Read-only weekly view of F2F and Hybrid room bookings.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRoomScheduleOpen(false)}
-              aria-label="Close room schedule"
-              className="rounded-lg p-2 text-[#728078] hover:bg-[#f2f5f3]"
-            >
-              <X size={17} />
-            </button>
-          </div>
+        <Card
+          className={`space-y-5 ${panelCls}`}
+          style={{ order: activePanel === "roomSchedule" ? -1 : 0 }}
+        >
+          <PanelHeader
+            title="Room Schedule"
+            subtitle="Read-only weekly view of F2F and Hybrid room bookings."
+            closeLabel="Close room schedule"
+            onClose={() => setRoomScheduleOpen(false)}
+          />
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-[12px] font-medium text-[#526257]">
+            <label className={labelCls}>
               Room
-              <select
+              <Select
                 value={roomScheduleRoom}
                 onChange={(event) => setRoomScheduleRoom(event.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#dfe7e1] bg-white px-3 text-[12px]"
+                className={fieldCls()}
               >
                 <option value="">Select a room</option>
                 {(options.rooms ?? []).map((room) => (
                   <option key={room}>{room}</option>
                 ))}
-              </select>
+              </Select>
               {(options.rooms ?? []).length === 0 && (
-                <span className="mt-1 block text-[10px] text-[#829087]">
-                  No rooms have been saved yet.
-                </span>
+                <span className={hintCls}>No rooms have been saved yet.</span>
               )}
             </label>
-            <label className="text-[12px] font-medium text-[#526257]">
+            <label className={labelCls}>
               Academic Year
-              <select
+              <Select
                 value={roomScheduleAcademicYear}
                 onChange={(event) =>
                   setRoomScheduleAcademicYear(event.target.value)
                 }
-                className="mt-1 h-10 w-full rounded-xl border border-[#dfe7e1] bg-white px-3 text-[12px]"
+                className={fieldCls()}
               >
                 {ACADEMIC_YEARS.map((academicYear) => (
                   <option key={academicYear} value={academicYear}>
                     {academicYear}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label className="text-[12px] font-medium text-[#526257]">
+            <label className={labelCls}>
               Semester
-              <select
+              <Select
                 value={roomScheduleSemester}
                 onChange={(event) =>
                   setRoomScheduleSemester(event.target.value)
                 }
-                className="mt-1 h-10 w-full rounded-xl border border-[#dfe7e1] bg-white px-3 text-[12px]"
+                className={fieldCls()}
               >
                 <option value="">Select semester</option>
                 {SEMESTERS.map((semester) => (
                   <option key={semester}>{semester}</option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
           {roomScheduleError && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 rounded-lg bg-red-50 p-3 text-[12px] text-red-800"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] text-red-800"
             >
               <p>{roomScheduleError}</p>
               <GhostButton
@@ -1980,125 +2771,141 @@ export default function ProfessorAllocation() {
               </GhostButton>
             </div>
           )}
-          <div className="overflow-auto rounded-xl border border-[#e5ebe6]">
-            <table className="min-w-[700px] w-full text-left text-[11px]">
-              <thead className="bg-[#f7f9f7] text-[#68766d]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Day</th>
-                  <th className="px-3 py-2 font-semibold">Room bookings</th>
-                </tr>
-              </thead>
-              <tbody>
-                {DAYS.map((day) => {
-                  const sessions = roomScheduleItems
-                    .flatMap((allocation) =>
-                      (allocation.schedules ?? [])
-                        .filter((schedule) => schedule.day_of_week === day)
-                        .map((schedule) => ({ allocation, schedule })),
-                    )
-                    .sort((first, second) =>
-                      first.schedule.start_time.localeCompare(
-                        second.schedule.start_time,
-                      ),
-                    );
-                  return (
-                    <tr
-                      key={day}
-                      className="border-t border-[#edf1ee] align-top"
-                    >
-                      <th className="w-32 px-3 py-3 font-semibold text-[#35443a]">
-                        {day}
-                      </th>
-                      <td className="space-y-2 px-3 py-2">
-                        {roomScheduleLoading ? (
-                          <span className="text-[#829087]">Loading…</span>
-                        ) : sessions.length ? (
-                          sessions.map(({ allocation, schedule }) => (
-                            <div
-                              key={`${allocation.id}-${schedule.day_of_week}`}
-                              className="rounded-lg border border-[#e5ebe6] bg-white p-2"
-                            >
-                              <strong>
-                                {displayTime(schedule.start_time)}-
-                                {displayTime(schedule.end_time ?? "")}
-                              </strong>
-                              <span className="ml-2">
-                                {allocation.course_code} ·{" "}
-                                {allocation.program_code}{" "}
-                                {allocation.year_level}-{allocation.section}
-                              </span>
-                              <span className="ml-2 text-[#748178]">
-                                {professorName(allocation)} ·{" "}
-                                {allocation.class_type}
-                              </span>
-                            </div>
-                          ))
-                        ) : (
-                          <span className="text-[#829087]">No bookings</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="overflow-hidden rounded-2xl border border-[#e3eae5] divide-y divide-[#edf1ee]">
+            {DAYS.map((day) => {
+              const sessions = roomScheduleItems
+                .flatMap((allocation) =>
+                  (allocation.schedules ?? [])
+                    .filter((schedule) => schedule.day_of_week === day)
+                    .map((schedule) => ({ allocation, schedule })),
+                )
+                .sort((first, second) =>
+                  first.schedule.start_time.localeCompare(
+                    second.schedule.start_time,
+                  ),
+                );
+              return (
+                <section
+                  key={day}
+                  className="grid gap-2 p-3 sm:grid-cols-[7.5rem_1fr] sm:gap-4 sm:p-4"
+                >
+                  <h3 className="flex items-center gap-2 text-[12px] font-semibold text-[#28633b]">
+                    {day}
+                    {sessions.length > 0 && (
+                      <span className="rounded-full bg-[#edf6ef] px-2 py-0.5 text-[10px]">
+                        {sessions.length}
+                      </span>
+                    )}
+                  </h3>
+                  <div className="grid min-w-0 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                    {roomScheduleLoading ? (
+                      <span className="animate-pulse text-[12px] text-[#829087]">
+                        Loading…
+                      </span>
+                    ) : sessions.length ? (
+                      sessions.map(({ allocation, schedule }) => (
+                        <div
+                          key={`${allocation.id}-${schedule.day_of_week}`}
+                          className="min-w-0 rounded-xl border-l-[3px] border-[#3a7d4e] bg-[#f7f9f7] p-3 text-[12px]"
+                        >
+                          <strong className="block break-words text-[#17231a]">
+                            {displayTime(schedule.start_time)} –{" "}
+                            {displayTime(schedule.end_time ?? "")}
+                          </strong>
+                          <span className="mt-1 block break-words text-[#35443a]">
+                            {allocation.course_code} · {allocation.program_code}{" "}
+                            {allocation.year_level}-{allocation.section}
+                            {allocation.course_title
+                              ? ` · ${allocation.course_title}`
+                              : ""}
+                          </span>
+                          <span className="mt-1 block break-words text-[11px] text-[#748178]">
+                            {professorName(allocation)} · {allocation.class_type}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-[12px] text-[#9aa59d]">
+                        No bookings
+                      </span>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         </Card>
       )}
 
       {formOpen && (
-        <Card className="border border-[#dfe7e1]">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[#17231a]">
-                {editingId ? "Edit Allocation" : "Create Allocation"}
-              </h2>
-              <p className="mt-1 text-[12px] text-[#748178]">
-                Times are Asia/Manila (UTC+8). Academic Year and Semester are
-                auto-detected from today's date.
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Close form"
-              onClick={() => setFormOpen(false)}
-              className="rounded-lg p-2 text-[#728078] hover:bg-[#f2f5f3]"
-            >
-              <X size={17} />
-            </button>
+        <Card
+          className={panelCls}
+          style={{ order: activePanel === "form" ? -1 : 0 }}
+        >
+          <div className="mb-5">
+            <PanelHeader
+              title={editingId ? "Edit Allocation" : "Create Allocation"}
+              subtitle="Times are Asia/Manila (UTC+8). Academic Year and Semester are auto-detected from today's date."
+              closeLabel="Close form"
+              onClose={() => setFormOpen(false)}
+            />
           </div>
           {formMessage && (
             <div
               role="alert"
-              className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[12px] text-red-800"
+              className="mb-5 rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] text-red-800"
             >
-              <strong>Validation summary</strong>
-              <p className="mt-1">{formMessage}</p>
-              {errorsSummary(displayedErrors).length > 0 && (
-                <ul className="mt-2 list-inside list-disc space-y-0.5">
-                  {errorsSummary(displayedErrors).map((message) => (
-                    <li key={message}>{message}</li>
-                  ))}
-                </ul>
+              <strong>High severity</strong>
+              <p className="mt-1">
+                {formValidation
+                  ? "Resolve these issues before saving."
+                  : formMessage}
+              </p>
+              {groupedFormErrors.map((group) => (
+                <section key={group.title} className="mt-3">
+                  <h3 className="font-semibold">
+                    {group.title} ({group.items.length})
+                  </h3>
+                  <ol className="mt-1 list-inside list-decimal space-y-0.5">
+                    {group.items.map((item, index) => (
+                      <li key={`${group.title}-${index}`}>{item}</li>
+                    ))}
+                  </ol>
+                </section>
+              ))}
+              {(formValidation?.room_conflicts?.length ?? 0) > 0 && (
+                <section className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                  <h3 className="font-semibold">
+                    Low severity: Room/time warning (
+                    {formValidation?.room_conflicts?.length})
+                  </h3>
+                  <ol className="mt-1 list-inside list-decimal space-y-0.5">
+                    {formValidation?.room_conflicts?.map((conflict, index) => (
+                      <li key={`${conflict.schedule_index}-${index}`}>
+                        {conflict.message}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
               )}
             </div>
           )}
           <form
             ref={formElement}
             onSubmit={(event) => void submitForm(event)}
-            className="space-y-4"
+            className="space-y-5"
           >
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="block text-[12px] font-medium text-[#526257]">
+            <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className={labelCls}>
                 Academic Year <span className="text-red-600">*</span>
-                <select
+                <Select
                   name="academic_year"
                   required
                   value={form.academic_year}
                   onChange={(event) =>
                     updateForm("academic_year", event.target.value)
                   }
-                  className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal outline-none focus:border-[#3a7d4e] focus:ring-2 focus:ring-[#3a7d4e]/20 ${displayedErrors.academic_year?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+                  className={fieldCls(Boolean(displayedErrors.academic_year?.length))}
                 >
                   <option value="">Select academic year</option>
                   {form.academic_year &&
@@ -2112,15 +2919,15 @@ export default function ProfessorAllocation() {
                       {academicYear}
                     </option>
                   ))}
-                </select>
-                <span className="mt-1 block text-[10px] font-normal text-[#829087]">
+                </Select>
+                <span className={hintCls}>
                   New allocations default to 2026-2027.
                 </span>
                 <FieldError messages={displayedErrors.academic_year} />
               </label>
-              <label className="block text-[12px] font-medium text-[#526257]">
+              <label className={labelCls}>
                 Semester <span className="text-red-600">*</span>
-                <select
+                <Select
                   name="semester"
                   value={form.semester}
                   onChange={(event) => {
@@ -2128,13 +2935,13 @@ export default function ProfessorAllocation() {
                     updateForm("course", "");
                     updateForm("schedules", []);
                   }}
-                  className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal outline-none focus:ring-2 focus:ring-[#3a7d4e]/20 ${displayedErrors.semester?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+                  className={fieldCls(Boolean(displayedErrors.semester?.length))}
                 >
                   <option value="">Select semester</option>
                   {SEMESTERS.map((semester) => (
                     <option key={semester}>{semester}</option>
                   ))}
-                </select>
+                </Select>
                 <FieldError messages={displayedErrors.semester} />
               </label>
               <SearchPicker
@@ -2154,9 +2961,9 @@ export default function ProfessorAllocation() {
                 }}
                 error={displayedErrors.program}
               />
-              <label className="block text-[12px] font-medium text-[#526257]">
+              <label className={labelCls}>
                 Year Level <span className="text-red-600">*</span>
-                <select
+                <Select
                   name="year_level"
                   disabled={!form.program}
                   value={form.year_level}
@@ -2165,7 +2972,7 @@ export default function ProfessorAllocation() {
                     updateForm("course", "");
                     updateForm("schedules", []);
                   }}
-                  className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal outline-none focus:ring-2 focus:ring-[#3a7d4e]/20 ${displayedErrors.year_level?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+                  className={fieldCls(Boolean(displayedErrors.year_level?.length))}
                 >
                   <option value="">Select year</option>
                   {YEARS.map((year) => (
@@ -2173,34 +2980,30 @@ export default function ProfessorAllocation() {
                       Year {year}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {!form.program && (
-                  <span className="mt-1 block text-[10px] font-normal text-[#829087]">
-                    Select a program first.
-                  </span>
+                  <span className={hintCls}>Select a program first.</span>
                 )}
                 <FieldError messages={displayedErrors.year_level} />
               </label>
-              <label className="block text-[12px] font-medium text-[#526257]">
+              <label className={labelCls}>
                 Section <span className="text-red-600">*</span>
-                <select
+                <Select
                   name="section"
                   disabled={!form.year_level}
                   value={form.section}
                   onChange={(event) =>
                     updateForm("section", event.target.value)
                   }
-                  className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal outline-none focus:ring-2 focus:ring-[#3a7d4e]/20 disabled:bg-[#f4f6f4] ${displayedErrors.section?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+                  className={fieldCls(Boolean(displayedErrors.section?.length))}
                 >
                   <option value="">Select section</option>
                   {SECTIONS.map((section) => (
                     <option key={section}>{section}</option>
                   ))}
-                </select>
+                </Select>
                 {!form.year_level && (
-                  <span className="mt-1 block text-[10px] font-normal text-[#829087]">
-                    Select a year level first.
-                  </span>
+                  <span className={hintCls}>Select a year level first.</span>
                 )}
                 <FieldError messages={displayedErrors.section} />
               </label>
@@ -2238,15 +3041,15 @@ export default function ProfessorAllocation() {
                 }}
                 error={displayedErrors.course}
               />
-              <div className="block text-[12px] font-medium text-[#526257]">
+              <div className={labelCls}>
                 Units
-                <div className="mt-1 flex h-10 items-center rounded-xl border border-[#dfe7e1] bg-[#f4f6f4] px-3 text-[13px] font-normal text-[#526257]">
+                <div className="mt-1.5 flex h-11 items-center rounded-xl border border-[#dfe7e1] bg-[#f4f6f4] px-3 text-[13px] font-normal text-[#526257] sm:h-10">
                   {selectedCourse
                     ? `${selectedCourse.units} units`
                     : "Select a course"}
                 </div>
                 {selectedCourse && (
-                  <span className="mt-1 block text-[10px] font-normal text-[#829087]">
+                  <span className={hintCls}>
                     1 unit = 1 contact hour per week.
                   </span>
                 )}
@@ -2266,9 +3069,9 @@ export default function ProfessorAllocation() {
                 helperText={!form.course ? "Select a course first." : undefined}
                 error={displayedErrors.professor}
               />
-              <label className="block text-[12px] font-medium text-[#526257]">
+              <label className={labelCls}>
                 Class Type <span className="text-red-600">*</span>
-                <select
+                <Select
                   name="class_type"
                   required
                   value={form.class_type}
@@ -2278,14 +3081,14 @@ export default function ProfessorAllocation() {
                       updateForm("room", "");
                     }
                   }}
-                  className={`mt-1 h-10 w-full rounded-xl border bg-white px-3 text-[13px] font-normal outline-none focus:ring-2 focus:ring-[#3a7d4e]/20 ${displayedErrors.class_type?.length ? "border-red-400" : "border-[#dfe7e1]"}`}
+                  className={fieldCls(Boolean(displayedErrors.class_type?.length))}
                 >
                   {["Online", "Hybrid", "F2F"].map((item) => (
                     <option key={item} value={item}>
                       {item}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <FieldError messages={displayedErrors.class_type} />
               </label>
               {form.class_type !== "Online" && (
@@ -2296,15 +3099,21 @@ export default function ProfessorAllocation() {
                     onChange={(value) => updateForm("room", value)}
                     error={displayedErrors.room}
                   />
+                  {liveWarnings.length > 0 && (
+                    <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                      Low-severity room/time warning:{" "}
+                      {liveWarnings.join(" · ")}
+                    </p>
+                  )}
                   {roomAvailabilityLoading && (
-                    <p className="mt-1 text-[10px] text-[#829087]">
+                    <p className="mt-1 animate-pulse text-[11px] text-[#829087]">
                       Checking room availability…
                     </p>
                   )}
                   {roomAvailabilityError && (
                     <div
                       role="alert"
-                      className="mt-1 flex items-center justify-between gap-2 text-[10px] text-red-700"
+                      className="mt-1 flex items-center justify-between gap-2 text-[11px] text-red-700"
                     >
                       <span>
                         Room availability check failed: {roomAvailabilityError}
@@ -2323,65 +3132,65 @@ export default function ProfessorAllocation() {
                     </div>
                   )}
                   {form.schedules.some((schedule) => schedule.start_time) && (
-                    <p className="mt-1 text-[10px] text-[#829087]">
-                      Rooms booked at the selected day and time are marked
-                      Occupied.
+                    <p className="mt-1 text-[11px] text-[#829087]">
+                      Overlapping room bookings are marked as low-severity
+                      warnings and require confirmation to save.
                     </p>
                   )}
                 </div>
               )}
             </div>
-            <fieldset>
-              <legend className="text-[12px] font-medium text-[#526257]">
+            <fieldset className="rounded-2xl border border-[#e3eae5] bg-[#fcfdfc] p-4">
+              <legend className="px-1.5 text-[12px] font-semibold text-[#28633b]">
                 Days & Times <span className="text-red-600">*</span>
               </legend>
-              <p className="mt-1 text-[10px] text-[#829087]">
+              <p className="text-[11px] text-[#829087]">
                 {selectedCourse
                   ? `Select ${requiredHours.length} day${requiredHours.length === 1 ? "" : "s"}; each meeting is at most ${options.allocation_config?.maxSessionHours ?? 3} hours.`
                   : "Select a course to see the required days and durations."}
               </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {DAYS.map((day) => (
-                  <label
-                    key={day}
-                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${form.schedules.some((schedule) => schedule.day_of_week === day) ? "border-[#3a7d4e] bg-[#edf6ef] text-[#28633b]" : "border-[#dfe7e1] text-[#526257]"} ${!selectedCourse || (form.schedules.length >= requiredHours.length && !form.schedules.some((schedule) => schedule.day_of_week === day)) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
-                  >
-                    <input
-                      name="schedules"
-                      type="checkbox"
-                      checked={form.schedules.some(
-                        (schedule) => schedule.day_of_week === day,
-                      )}
-                      disabled={
-                        !selectedCourse ||
-                        (form.schedules.length >= requiredHours.length &&
-                          !form.schedules.some(
-                            (schedule) => schedule.day_of_week === day,
-                          ))
-                      }
-                      onChange={(event) => {
-                        const selected = event.target.checked
-                          ? [
-                              ...form.schedules,
-                              { day_of_week: day, start_time: "" },
-                            ]
-                          : form.schedules.filter(
-                              (schedule) => schedule.day_of_week !== day,
-                            );
-                        updateForm("schedules", selected);
-                      }}
-                      className="accent-[#3a7d4e]"
-                    />
-                    {day}
-                  </label>
-                ))}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {DAYS.map((day) => {
+                  const checked = form.schedules.some(
+                    (schedule) => schedule.day_of_week === day,
+                  );
+                  const locked =
+                    !selectedCourse ||
+                    (form.schedules.length >= requiredHours.length && !checked);
+                  return (
+                    <label
+                      key={day}
+                      className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-medium transition-colors ${checked ? "border-[#3a7d4e] bg-[#edf6ef] text-[#28633b]" : "border-[#dfe7e1] bg-white text-[#526257]"} ${locked ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-[#3a7d4e]"}`}
+                    >
+                      <input
+                        name="schedules"
+                        type="checkbox"
+                        checked={checked}
+                        disabled={locked}
+                        onChange={(event) => {
+                          const selected = event.target.checked
+                            ? [
+                                ...form.schedules,
+                                { day_of_week: day, start_time: "" },
+                              ]
+                            : form.schedules.filter(
+                                (schedule) => schedule.day_of_week !== day,
+                              );
+                          updateForm("schedules", selected);
+                        }}
+                        className="h-4 w-4 accent-[#3a7d4e]"
+                      />
+                      {day}
+                    </label>
+                  );
+                })}
               </div>
               {requiredHours.length === 2 && (
-                <p className="mt-1 text-[10px] text-[#829087]">
+                <p className="mt-2 text-[11px] text-[#829087]">
                   Max 2 days for this course.
                 </p>
               )}
-              <div className="mt-3 space-y-2">
+              <div className="mt-3 space-y-2.5">
                 {form.schedules.map((schedule, index) => {
                   const hours = requiredHours[index] ?? 0;
                   const end = endTime(schedule.start_time, hours);
@@ -2393,14 +3202,19 @@ export default function ProfessorAllocation() {
                   return (
                     <div
                       key={schedule.day_of_week}
-                      className="grid gap-2 rounded-xl border border-[#e5ebe6] bg-[#fafbfa] p-3 sm:grid-cols-[minmax(100px,0.8fr)_minmax(150px,1fr)_minmax(150px,1fr)_auto] sm:items-end"
+                      className="grid gap-3 rounded-xl border-l-[3px] border-[#3a7d4e] bg-[#f7f9f7] p-3 sm:grid-cols-[minmax(100px,0.8fr)_minmax(150px,1fr)_minmax(150px,1fr)_auto] sm:items-end"
                     >
-                      <strong className="pb-2 text-[12px] text-[#35443a]">
-                        {schedule.day_of_week}
-                      </strong>
-                      <label className="block text-[11px] font-medium text-[#526257]">
+                      <div className="flex items-center justify-between gap-2 sm:block sm:pb-2.5">
+                        <strong className="text-[13px] text-[#17231a]">
+                          {schedule.day_of_week}
+                        </strong>
+                        <span className="sm:hidden">
+                          <Badge>{hours} hrs</Badge>
+                        </span>
+                      </div>
+                      <label className="block text-[11px] font-medium text-[#44544a]">
                         Start Time
-                        <select
+                        <Select
                           name={`schedules_${index}`}
                           value={schedule.start_time}
                           onChange={(event) => {
@@ -2412,7 +3226,7 @@ export default function ProfessorAllocation() {
                             );
                             updateForm("schedules", next);
                           }}
-                          className={`mt-1 h-9 w-full rounded-lg border bg-white px-2 text-[12px] outline-none focus:ring-2 focus:ring-[#3a7d4e]/20 ${pastCap ? "border-red-400" : "border-[#dfe7e1]"}`}
+                          className={fieldCls(pastCap)}
                         >
                           <option value="">Select time</option>
                           {scheduleTimeOptions.map((time) => (
@@ -2420,27 +3234,33 @@ export default function ProfessorAllocation() {
                               {displayTime(time)}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
-                      <label className="block text-[11px] font-medium text-[#526257]">
+                      <label className="block text-[11px] font-medium text-[#44544a]">
                         End Time
-                        <div className="mt-1 flex h-9 items-center rounded-lg border border-[#dfe7e1] bg-[#f0f3f1] px-2 text-[12px] text-[#526257]">
+                        <div className="mt-1.5 flex h-11 items-center rounded-xl border border-[#dfe7e1] bg-[#eef2ef] px-3 text-[13px] font-normal text-[#526257] sm:h-10">
                           {end ? displayTime(end) : "Auto-computed"}
                         </div>
                         {pastCap && (
-                          <span className="mt-1 block text-[10px] text-red-700">
+                          <span className="mt-1 block text-[11px] text-red-700">
                             Must end by{" "}
                             {displayTime(options.allocation_config!.latestEnd)}.
                           </span>
                         )}
                       </label>
-                      <Badge>{hours} hrs</Badge>
+                      <span className="hidden pb-2.5 sm:block">
+                        <Badge>{hours} hrs</Badge>
+                      </span>
                     </div>
                   );
                 })}
               </div>
-              <FieldError messages={displayedErrors.schedules} />
-              {liveScheduleMessages.length > 0 && (
+              <FieldError
+                messages={
+                  formValidation ? undefined : displayedErrors.schedules
+                }
+              />
+              {!formValidation && liveScheduleMessages.length > 0 && (
                 <ul className="mt-2 space-y-1 text-[11px] text-red-700">
                   {liveScheduleMessages.map((message, index) => (
                     <li key={`${message}-${index}`}>{message}</li>
@@ -2448,9 +3268,11 @@ export default function ProfessorAllocation() {
                 </ul>
               )}
             </fieldset>
-            <div className="rounded-xl border border-[#dfe7e1] bg-[#f7f9f7] p-3 text-[12px] text-[#35443a]">
-              <strong className="text-[#1d2c22]">Allocation summary</strong>
-              <p className="mt-1">
+            <div className="rounded-2xl border border-[#cfe5d5] bg-[#f4faf6] p-4 text-[12px] text-[#35443a]">
+              <strong className="text-[13px] text-[#17231a]">
+                Allocation summary
+              </strong>
+              <p className="mt-1.5 break-words leading-relaxed">
                 {selectedProgram?.code ?? "Program"} {form.year_level || "Year"}
                 -{form.section || "Section"} —{" "}
                 {selectedCourse?.code ?? "Course"} —{" "}
@@ -2466,13 +3288,18 @@ export default function ProfessorAllocation() {
                 — {selectedCourse?.units ?? 0} units / {totalScheduledHours} hrs
               </p>
             </div>
-            <div className="flex justify-end gap-2 border-t border-[#edf1ee] pt-3">
-              <GhostButton type="button" onClick={() => setFormOpen(false)}>
+            <div className="grid gap-2 border-t border-[#edf1ee] pt-4 sm:flex sm:justify-end">
+              <GhostButton
+                type="button"
+                className="w-full justify-center whitespace-nowrap sm:w-auto"
+                onClick={() => setFormOpen(false)}
+              >
                 Cancel
               </GhostButton>
               {!editingId && (
                 <GhostButton
                   type="button"
+                  className="w-full justify-center whitespace-nowrap sm:w-auto"
                   disabled={formSaving}
                   onClick={() => {
                     saveAndAdd.current = true;
@@ -2482,7 +3309,11 @@ export default function ProfessorAllocation() {
                   Save & Add Another
                 </GhostButton>
               )}
-              <PrimaryButton type="submit" disabled={formSaving}>
+              <PrimaryButton
+                type="submit"
+                className="w-full justify-center whitespace-nowrap sm:w-auto"
+                disabled={formSaving}
+              >
                 {formSaving
                   ? "Validating…"
                   : editingId
@@ -2493,21 +3324,22 @@ export default function ProfessorAllocation() {
           </form>
         </Card>
       )}
+      </div>
 
-      <Card className="space-y-4">
-        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-          <div>
-            <h2 className="text-[15px] font-semibold text-[#17231a]">
-              Existing Allocations
+      <Card className={`space-y-5 ${panelCls}`}>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-[16px] font-semibold text-[#17231a]">
+              Existing allocations
             </h2>
-            <p className="mt-1 text-[12px] text-[#748178]">
-              {allocations.total} allocation(s)
-            </p>
+            <span className="rounded-full bg-[#edf6ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#28633b]">
+              {allocations.total}
+            </span>
           </div>
-          <div className="relative w-full lg:w-64">
+          <div className="relative w-full lg:w-72">
             <Search
               size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8a968e]"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8a968e]"
             />
             <input
               value={search}
@@ -2516,11 +3348,11 @@ export default function ProfessorAllocation() {
                 setPage(1);
               }}
               placeholder="Search professor, course, section…"
-              className="h-9 w-full rounded-xl border border-[#dfe7e1] bg-white pl-9 pr-3 text-[12px] outline-none focus:border-[#3a7d4e]"
+              className={`h-10 w-full rounded-xl border border-[#dfe7e1] bg-[#fafbfa] pl-10 pr-3 text-[13px] transition-colors placeholder:text-[#9aa59d] focus:border-[#3a7d4e] focus:bg-white ${focusRing}`}
             />
           </div>
         </div>
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <input
             value={filters.academic_year}
             onChange={(event) => {
@@ -2528,105 +3360,186 @@ export default function ProfessorAllocation() {
               setPage(1);
             }}
             placeholder="AY (e.g. 2026-2027)"
-            className="h-9 rounded-lg border border-[#dfe7e1] px-2 text-[11px]"
+            aria-label="Academic year"
+            className={`h-10 min-w-0 rounded-xl border px-3 text-[12px] placeholder:text-[#9aa59d] ${focusRing} ${
+              filters.academic_year
+                ? "border-[#3a7d4e] bg-[#f4faf6] font-medium text-[#28633b]"
+                : "border-[#dfe7e1] bg-white hover:border-[#c5d3c9]"
+            }`}
           />
-          <select
+          <SelectFilter
+            label="Semester"
             value={filters.semester}
-            onChange={(event) => {
-              setFilters({ ...filters, semester: event.target.value });
+            onChange={(value) => {
+              setFilters({ ...filters, semester: value });
               setPage(1);
             }}
-            className="h-9 rounded-lg border border-[#dfe7e1] bg-white px-2 text-[11px]"
           >
             <option value="">All semesters</option>
             {SEMESTERS.map((item) => (
               <option key={item}>{item}</option>
             ))}
-          </select>
-          <select
-            value={filters.program_id}
-            onChange={(event) => {
-              setFilters({ ...filters, program_id: event.target.value });
-              setPage(1);
-            }}
-            className="h-9 rounded-lg border border-[#dfe7e1] bg-white px-2 text-[11px]"
+          </SelectFilter>
+          <button
+            type="button"
+            aria-expanded={filtersExpanded}
+            aria-controls="allocation-advanced-filters"
+            onClick={() => setFiltersExpanded((expanded) => !expanded)}
+            className={`col-span-2 flex h-10 items-center justify-center gap-2 rounded-xl border px-3 text-[12px] font-medium transition-colors sm:col-span-1 ${focusRing} ${
+              advancedFilterCount
+                ? "border-[#3a7d4e] bg-[#f4faf6] text-[#28633b]"
+                : "border-[#dfe7e1] bg-white text-[#526257] hover:border-[#c5d3c9]"
+            }`}
           >
-            <option value="">All programs</option>
-            {(options.programs ?? []).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.code}
-              </option>
-            ))}
-          </select>
-          <select
-            value={filters.year_level}
-            onChange={(event) => {
-              setFilters({ ...filters, year_level: event.target.value });
-              setPage(1);
-            }}
-            className="h-9 rounded-lg border border-[#dfe7e1] bg-white px-2 text-[11px]"
-          >
-            <option value="">All years</option>
-            {YEARS.map((item) => (
-              <option key={item} value={item}>
-                Year {item}
-              </option>
-            ))}
-          </select>
-          <select
-            value={filters.section}
-            onChange={(event) => {
-              setFilters({ ...filters, section: event.target.value });
-              setPage(1);
-            }}
-            className="h-9 rounded-lg border border-[#dfe7e1] bg-white px-2 text-[11px]"
-          >
-            <option value="">All sections</option>
-            {SECTIONS.map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
-          <select
-            value={filters.professor_id}
-            onChange={(event) => {
-              setFilters({ ...filters, professor_id: event.target.value });
-              setPage(1);
-            }}
-            className="h-9 rounded-lg border border-[#dfe7e1] bg-white px-2 text-[11px]"
-          >
-            <option value="">All professors</option>
-            {(options.professors ?? []).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.firstname} {item.lastname}
-              </option>
-            ))}
-          </select>
-          <select
-            value={filters.class_type}
-            onChange={(event) => {
-              setFilters({ ...filters, class_type: event.target.value });
-              setPage(1);
-            }}
-            className="h-9 rounded-lg border border-[#dfe7e1] bg-white px-2 text-[11px]"
-          >
-            <option value="">All class types</option>
-            {["Online", "Hybrid", "F2F"].map((item) => (
-              <option key={item}>{item}</option>
-            ))}
-          </select>
+            <SlidersHorizontal size={15} />
+            Filters
+            {advancedFilterCount > 0 && (
+              <span className="rounded-full bg-[#e1efe4] px-1.5 py-0.5 text-[10px]">
+                {advancedFilterCount}
+              </span>
+            )}
+            <ChevronDown
+              size={14}
+              className={`transition-transform ${filtersExpanded ? "rotate-180" : ""}`}
+            />
+          </button>
         </div>
-        <div className="overflow-x-auto rounded-xl border border-[#edf1ee]">
-          <table className="min-w-[1000px] w-full text-left text-[12px]">
-            <thead className="bg-[#f7f9f7] text-[10px] uppercase tracking-wide text-[#718078]">
+        {filtersExpanded && (
+          <div
+            id="allocation-advanced-filters"
+            className="grid grid-cols-2 gap-2 border-t border-[#edf1ee] pt-3 sm:grid-cols-3 xl:grid-cols-5"
+          >
+            <SelectFilter
+              label="Program"
+              value={filters.program_id}
+              onChange={(value) => {
+                setFilters({ ...filters, program_id: value });
+                setPage(1);
+              }}
+            >
+              <option value="">All programs</option>
+              {(options.programs ?? []).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.code}
+                </option>
+              ))}
+            </SelectFilter>
+            <SelectFilter
+              label="Year level"
+              value={filters.year_level}
+              onChange={(value) => {
+                setFilters({ ...filters, year_level: value });
+                setPage(1);
+              }}
+            >
+              <option value="">All years</option>
+              {YEARS.map((item) => (
+                <option key={item} value={item}>
+                  Year {item}
+                </option>
+              ))}
+            </SelectFilter>
+            <SelectFilter
+              label="Section"
+              value={filters.section}
+              onChange={(value) => {
+                setFilters({ ...filters, section: value });
+                setPage(1);
+              }}
+            >
+              <option value="">All sections</option>
+              {SECTIONS.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </SelectFilter>
+            <SelectFilter
+              label="Professor"
+              value={filters.professor_id}
+              onChange={(value) => {
+                setFilters({ ...filters, professor_id: value });
+                setPage(1);
+              }}
+            >
+              <option value="">All professors</option>
+              {(options.professors ?? []).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.firstname} {item.lastname}
+                </option>
+              ))}
+            </SelectFilter>
+            <SelectFilter
+              label="Class type"
+              value={filters.class_type}
+              onChange={(value) => {
+                setFilters({ ...filters, class_type: value });
+                setPage(1);
+              }}
+            >
+              <option value="">All class types</option>
+              {["Online", "Hybrid", "F2F"].map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </SelectFilter>
+            {advancedFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters({
+                    ...filters,
+                    program_id: "",
+                    year_level: "",
+                    section: "",
+                    professor_id: "",
+                    class_type: "",
+                  });
+                  setPage(1);
+                }}
+                className="col-span-2 justify-self-start px-1 text-[11px] font-medium text-[#28633b] hover:underline sm:col-span-1"
+              >
+                Clear additional filters
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3 lg:hidden">
+          {loading ? (
+            Array.from({ length: 3 }, (_, index) => (
+              <CardSkeleton key={index} />
+            ))
+          ) : allocationItems.length === 0 ? (
+            <div className="col-span-full rounded-2xl border border-dashed border-[#d5e0d8] bg-[#fafbfa] px-4 py-12 text-center">
+              <Search size={22} className="mx-auto text-[#9fb3a5]" />
+              <p className="mt-2 text-[13px] font-medium text-[#35443a]">
+                No allocations match these filters
+              </p>
+              <p className="mt-1 text-[12px] text-[#829087]">
+                Try a different search or clear a filter.
+              </p>
+            </div>
+          ) : (
+            allocationItems.map((allocation) => (
+              <AllocationCard
+                key={allocation.id}
+                allocation={allocation}
+                onEdit={startEdit}
+                onDelete={(item) => void removeAllocation(item)}
+              />
+            ))
+          )}
+        </div>
+
+        <div className="hidden overflow-x-auto rounded-2xl border border-[#e3eae5] lg:block">
+          <table className="w-full min-w-[820px] text-left text-[12px]">
+            <thead className="bg-[#f4f8f5] text-[11px] text-[#5d6c62]">
               <tr>
                 {[
                   "Professor",
                   "Program / Course",
                   "Year / Section",
-                  "Academic Term",
-                  "Class Type",
+                  "Academic term",
+                  "Class type",
                   "Schedule",
-                  "Updated (Manila)",
                   "Actions",
                 ].map((heading) => (
                   <th key={heading} className="px-3 py-2.5 font-semibold">
@@ -2635,11 +3548,11 @@ export default function ProfessorAllocation() {
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-[#edf1ee]">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={7}
                     className="px-3 py-10 text-center text-[#87938a]"
                   >
                     Loading allocations…
@@ -2648,7 +3561,7 @@ export default function ProfessorAllocation() {
               ) : allocationItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={7}
                     className="px-3 py-10 text-center text-[#87938a]"
                   >
                     No allocations match these filters.
@@ -2658,69 +3571,58 @@ export default function ProfessorAllocation() {
                 allocationItems.map((allocation) => (
                   <tr
                     key={allocation.id}
-                    className="border-t border-[#edf1ee] text-[#39483e]"
+                    className="align-middle text-[#39483e] transition-colors hover:bg-[#f6faf7]"
                   >
-                    <td className="px-3 py-3">
-                      <span className="block font-medium text-[#1d2c22]">
-                        {professorName(allocation)}
-                      </span>
-                      <span className="text-[10px] text-[#849087]">
-                        {allocation.professor_email}
-                      </span>
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar allocation={allocation} />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#17231a]">
+                            {professorName(allocation)}
+                          </p>
+                          <p className="truncate text-[11px] text-[#829087]">
+                            {allocation.professor_email}
+                          </p>
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-3 py-3">
-                      <span className="block font-medium">
-                        {allocation.program_code} · {allocation.program_name}
-                      </span>
-                      <span className="text-[10px] text-[#849087]">
-                        {allocation.course_code} · {allocation.course_title}
-                      </span>
+                    <td className="px-3 py-2.5">
+                      <p className="flex items-center gap-1.5 font-semibold text-[#17231a]">
+                        {allocation.course_code}
+                        <Chip>{allocation.program_code}</Chip>
+                      </p>
+                      <p
+                        title={allocation.course_title}
+                        className="max-w-[220px] truncate text-[11px] text-[#5d6c62]"
+                      >
+                        {allocation.course_title}
+                      </p>
                     </td>
-                    <td className="px-3 py-3">
-                      Year {allocation.year_level} · {allocation.section}
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      Year {allocation.year_level}, Sec {allocation.section}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-3 py-2.5">
                       {allocation.academic_year}
-                      <span className="ml-1 text-[#839087]">
+                      <span className="ml-1 text-[11px] text-[#829087]">
                         · {allocation.semester}
                       </span>
                     </td>
-                    <td className="px-3 py-3">{allocation.class_type}</td>
-                    <td className="px-3 py-3">
-                      <span className="block">
-                        {(allocation.schedules ?? [])
-                          .map(
-                            (schedule) =>
-                              `${schedule.day_of_week} ${displayTime(schedule.start_time)}-${displayTime(schedule.end_time ?? "")} (${schedule.hours ?? 0}h)`,
-                          )
-                          .join(", ")}
-                      </span>
-                      <span className="text-[10px] text-[#849087]">
+                    <td className="px-3 py-2.5">
+                      <TypeChip type={allocation.class_type} />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <ScheduleList allocation={allocation} />
+                      <p className="mt-1 text-[11px] text-[#829087]">
                         {allocation.course_units} units
-                        {allocation.room ? ` · ${allocation.room}` : ""}
-                      </span>
+                        {allocation.room ? `, ${allocation.room}` : ""}
+                      </p>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      {formattedTimestamp(allocation.updated_at)}
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(allocation)}
-                          className="rounded-lg border border-[#dfe7e1] px-2.5 py-1.5 text-[11px] hover:bg-[#f4f7f5]"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void removeAllocation(allocation)}
-                          aria-label="Delete allocation"
-                          className="rounded-lg border border-red-200 px-2 py-1.5 text-red-700 hover:bg-red-50"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
+                    <td className="px-3 py-2.5">
+                      <RowActions
+                        allocation={allocation}
+                        onEdit={startEdit}
+                        onDelete={(item) => void removeAllocation(item)}
+                      />
                     </td>
                   </tr>
                 ))
@@ -2728,60 +3630,114 @@ export default function ProfessorAllocation() {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between text-[11px] text-[#758279]">
-          <span>
-            Page {allocations.pages ? allocations.page : 0} of{" "}
-            {allocations.pages}
+
+        <div className="flex items-center justify-between gap-3 border-t border-[#edf1ee] pt-4">
+          <span className="text-[12px] text-[#758279]">
+            Page{" "}
+            <strong className="text-[#35443a]">
+              {allocations.pages ? allocations.page : 0}
+            </strong>{" "}
+            of {allocations.pages}
           </span>
           <div className="flex gap-2">
             <GhostButton
               disabled={page <= 1}
               onClick={() => setPage((value) => Math.max(1, value - 1))}
+              className="gap-1"
             >
-              Previous
+              <ChevronLeft size={15} /> Previous
             </GhostButton>
             <GhostButton
               disabled={page >= allocations.pages}
               onClick={() => setPage((value) => value + 1)}
+              className="gap-1"
             >
-              Next
+              Next <ChevronRight size={15} />
             </GhostButton>
           </div>
         </div>
       </Card>
-      {roomConflictModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="room-conflict-title"
-            aria-describedby="room-conflict-description"
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
-          >
-            <h2
-              id="room-conflict-title"
-              className="text-[16px] font-semibold text-[#17231a]"
-            >
-              Room unavailable
-            </h2>
-            <p
-              id="room-conflict-description"
-              className="mt-2 text-[13px] text-[#526257]"
-            >
-              This room is already booked during the selected schedule. Choose
-              another room or schedule to continue.
+      <Modal
+        isOpen={Boolean(selectedImportRow)}
+        onClose={() => setSelectedImportRowIndex(null)}
+        title={
+          selectedImportRow
+            ? `Import details · Spreadsheet row ${selectedImportRow.rowNumber}`
+            : "Import details"
+        }
+        size="lg"
+        align="left"
+        actions={
+          <GhostButton onClick={() => setSelectedImportRowIndex(null)}>
+            Close
+          </GhostButton>
+        }
+      >
+        {selectedImportRow && (
+          <div className="space-y-4">
+            <p className="text-[12px] text-[#526257]">
+              {selectedImportRow.professor} · {selectedImportRow.course} ·
+              Section {selectedImportRow.year_level}-
+              {selectedImportRow.section}
             </p>
-            <div className="mt-5 flex justify-end">
-              <PrimaryButton
-                type="button"
-                onClick={() => setRoomConflictModalOpen(false)}
-              >
-                OK
-              </PrimaryButton>
-            </div>
+            {selectedImportErrorGroups.length > 0 && (
+              <section className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-900">
+                <h3 className="text-[13px] font-semibold">High severity</h3>
+                {selectedImportErrorGroups.map((group) => (
+                  <div key={group.title} className="mt-2">
+                    <h4 className="text-[12px] font-semibold">
+                      {group.title}
+                    </h4>
+                    <ol className="mt-1 list-inside list-decimal space-y-1 text-[12px]">
+                      {group.items.map((item, index) => (
+                        <li key={`${group.title}-${index}`}>{item}</li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
+              </section>
+            )}
+            {(selectedImportRoomConflicts.length > 0 ||
+              selectedImportWarnings.length > 0) && (
+              <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                <h3 className="text-[13px] font-semibold">
+                  Low severity · Room/time warnings
+                </h3>
+                <ol className="mt-1 list-inside list-decimal space-y-1 text-[12px]">
+                  {selectedImportRoomConflicts.map((conflict, index) => (
+                    <li key={`${conflict.schedule_index}-${index}`}>
+                      {conciseRoomConflict(conflict)}
+                    </li>
+                  ))}
+                  {selectedImportWarnings.map((warning, index) => (
+                    <li key={`warning-${index}`}>{warning}</li>
+                  ))}
+                </ol>
+              </section>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+      <Modal
+        isOpen={Boolean(confirmation)}
+        onClose={() => resolveConfirmation(false)}
+        title={confirmation?.title ?? "Confirm action"}
+        actions={
+          <>
+            <GhostButton onClick={() => resolveConfirmation(false)}>
+              Cancel
+            </GhostButton>
+            <PrimaryButton
+              className={confirmation?.destructive ? "!bg-red-600" : ""}
+              onClick={() => resolveConfirmation(true)}
+            >
+              {confirmation?.confirmLabel ?? "Continue"}
+            </PrimaryButton>
+          </>
+        }
+      >
+        <p>{confirmation?.message}</p>
+      </Modal>
     </div>
   );
 }

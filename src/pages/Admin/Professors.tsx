@@ -8,11 +8,19 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
+import { Download, FileUp, X } from "lucide-react";
 import ProfileDetailsModal, { ProfileModalData } from "@/components/ProfileDetailsModal";
 import { Card, PageTitle, PrimaryButton, GhostButton, SearchInput, Badge, Avatar, Tabs, StatCard, StatGrid, initialsColor, Modal } from "@/components/ui";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
+import { apiClient } from "@/services/apiClient";
 import { saveResource } from "@/services/dataSource";
+import {
+  downloadProfessorTemplate,
+  parseProfessorFile,
+  type ProfessorImportRow,
+  type ProfessorImportValidation,
+} from "./professorsWorkbook";
 
 type Professor = {
   id?: string;
@@ -43,6 +51,45 @@ const people: Professor[] = [
   { name: "Dr. Sofia Mendoza", email: "s.mendoza@aris.edu.ph", dept: "Computer Science", rank: "Professor", courses: 4, active: true },
   { name: "Prof. Daniel Ong", email: "d.ong@aris.edu.ph", dept: "Business", rank: "Associate Prof.", courses: 3, active: false },
 ];
+
+function importValidationFrom(value: unknown): ProfessorImportValidation | null {
+  if (!value || typeof value !== "object") return null;
+  const validation = value as Partial<ProfessorImportValidation>;
+  if (
+    !Array.isArray(validation.rows) ||
+    typeof validation.validCount !== "number" ||
+    typeof validation.invalidCount !== "number"
+  ) {
+    return null;
+  }
+  return validation as ProfessorImportValidation;
+}
+
+function importErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "response" in error) {
+    const response = error.response;
+    if (response && typeof response === "object" && "data" in response) {
+      const data = response.data;
+      if (data && typeof data === "object" && "message" in data) {
+        const message = data.message;
+        if (typeof message === "string") return message;
+        if (Array.isArray(message) && message.every((item) => typeof item === "string")) {
+          return message.join("; ");
+        }
+      }
+    }
+  }
+  return error instanceof Error ? error.message : "The professor import failed.";
+}
+
+function importValidationFromError(error: unknown): ProfessorImportValidation | null {
+  if (!error || typeof error !== "object" || !("response" in error)) return null;
+  const response = error.response;
+  if (!response || typeof response !== "object" || !("data" in response)) return null;
+  const data = response.data;
+  if (!data || typeof data !== "object" || !("validation" in data)) return null;
+  return importValidationFrom(data.validation);
+}
 
 /* ------------------------------------------------------------------ */
 /* Row action menu (portal, so it never gets clipped by the table)     */
@@ -299,8 +346,20 @@ export default function Professors() {
   const [pendingToggle, setPendingToggle] = useState<Professor | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Professor | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [importRows, setImportRows] = useState<ProfessorImportRow[]>([]);
+  const [importValidation, setImportValidation] =
+    useState<ProfessorImportValidation | null>(null);
+  const [importOnlyValid, setImportOnlyValid] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [importComplete, setImportComplete] = useState("");
+  const importFileInput = useRef<HTMLInputElement>(null);
 
-  const { data: resourceItems, setData: setResourceItems } = useResource<Professor[]>("/professors", people);
+  const {
+    data: resourceItems,
+    setData: setResourceItems,
+    reload: reloadProfessors,
+  } = useResource<Professor[]>("/professors", people);
   const { data: deptResources } = useResource<{ id: string; name: string }[]>("/curriculum/departments?active=true", []);
   const { data: rankResources } = useResource<{ id: string; name: string }[]>("/curriculum/ranks?active=true", []);
 
@@ -424,6 +483,98 @@ export default function Professors() {
     }
   };
 
+  const resetProfessorImport = () => {
+    setImportRows([]);
+    setImportValidation(null);
+    setImportOnlyValid(false);
+    setImportError("");
+    setImportComplete("");
+    if (importFileInput.current) importFileInput.current.value = "";
+  };
+
+  const selectProfessorImportFile = async (file?: File) => {
+    if (!file) return;
+    setImportError("");
+    setImportComplete("");
+    setImportBusy(true);
+    try {
+      const parsed = await parseProfessorFile(file);
+      setImportRows(parsed);
+      const response = await apiClient.post<ProfessorImportValidation>(
+        "/professors/validate-import",
+        { rows: parsed },
+      );
+      const validation = importValidationFrom(response.data);
+      if (!validation) {
+        throw new Error(
+          "Unexpected professor validation response; expected a rows array.",
+        );
+      }
+      setImportValidation(validation);
+    } catch (error) {
+      setImportError(importErrorMessage(error));
+      setImportRows([]);
+      setImportValidation(null);
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const confirmProfessorImport = async () => {
+    if (
+      !importValidation ||
+      importValidation.validCount === 0 ||
+      (importValidation.invalidCount > 0 && !importOnlyValid)
+    ) {
+      return;
+    }
+    const warningCount = importValidation.rows.reduce(
+      (count, row) => count + row.warnings.length,
+      0,
+    );
+    if (
+      warningCount > 0 &&
+      !window.confirm(
+        `${warningCount} low-severity warning(s) were found. Continue importing ${importOnlyValid ? "only valid" : "all valid"} professor rows?`,
+      )
+    ) {
+      return;
+    }
+
+    setImportBusy(true);
+    setImportError("");
+    try {
+      const response = await apiClient.post<{
+        inserted: number;
+        skipped: number;
+      }>(
+        "/professors/import",
+        { rows: importRows, import_only_valid: importOnlyValid },
+        { timeout: 60_000 },
+      );
+      const message = `Added ${response.data.inserted} professor account(s); skipped ${response.data.skipped} row(s) with high-severity errors.`;
+      setImportRows([]);
+      setImportValidation(null);
+      setImportOnlyValid(false);
+      setImportComplete(message);
+      reloadProfessors();
+    } catch (error) {
+      const validation = importValidationFromError(error);
+      if (validation) setImportValidation(validation);
+      setImportError(importErrorMessage(error));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const downloadTemplate = async () => {
+    try {
+      await downloadProfessorTemplate();
+    } catch (error) {
+      setImportError(importErrorMessage(error));
+    }
+  };
+
   const rows = items.filter((person) => {
     const matchesTab = tab === "All" || (tab === "Active" ? person.active : !person.active);
     const matchesDepartment = department === "All departments" || person.dept === department;
@@ -469,6 +620,13 @@ export default function Professors() {
       ),
     },
   ];
+  const importWarningCount = importValidation?.rows.reduce(
+    (count, row) => count + row.warnings.length,
+    0,
+  ) ?? 0;
+  const importValidationByRow = new Map(
+    (importValidation?.rows ?? []).map((row) => [row.index, row]),
+  );
 
   return (
     <div className="pb-2">
@@ -476,12 +634,210 @@ export default function Professors() {
         title="Professor Management"
         subtitle={`${items.length} faculty across ${departments.length || 6} colleges.`}
         action={
-          <PrimaryButton onClick={() => navigate("/professors/new")}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
-            Add Professor
-          </PrimaryButton>
+          <div className="flex flex-wrap gap-2">
+            <GhostButton onClick={() => void downloadTemplate()}>
+              <Download size={15} />
+              Template
+            </GhostButton>
+            <GhostButton onClick={() => importFileInput.current?.click()}>
+              <FileUp size={15} />
+              Import Excel
+            </GhostButton>
+            <PrimaryButton onClick={() => navigate("/professors/new")}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
+              Add Professor
+            </PrimaryButton>
+          </div>
         }
       />
+      <input
+        ref={importFileInput}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void selectProfessorImportFile(file);
+        }}
+      />
+      {importComplete && (
+        <p role="status" className="mb-3 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-[12px] text-green-800">
+          {importComplete}
+        </p>
+      )}
+      {(importBusy || importRows.length > 0 || importError) && (
+        <Card className="mb-4 space-y-4 overflow-hidden">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#1d2c22]">
+                Excel Import Preview
+              </h2>
+              <p className="mt-1 text-[12px] text-[#748178]">
+                {importRows.length} professor row(s). Passwords are validated but never shown in this preview.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={resetProfessorImport}
+              disabled={importBusy}
+              aria-label="Close professor import preview"
+              className="rounded-lg p-2 text-[#748178] hover:bg-[#f4f7f5] disabled:opacity-50"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <GhostButton onClick={() => void downloadTemplate()}>
+              <Download size={14} />
+              Download template
+            </GhostButton>
+            {importValidation && (
+              <>
+                <Badge tone="green">{importValidation.validCount} valid</Badge>
+                <Badge tone={importValidation.invalidCount ? "red" : "gray"}>
+                  {importValidation.invalidCount} high-severity error(s)
+                </Badge>
+                {importWarningCount > 0 && (
+                  <Badge tone="amber">
+                    {importWarningCount} low-severity warning(s)
+                  </Badge>
+                )}
+              </>
+            )}
+          </div>
+
+          {importError && (
+            <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800">
+              {importError}
+            </p>
+          )}
+
+          {importRows.length > 0 && (
+            <div className="overflow-auto rounded-xl border border-[#e3eae5]">
+              <table className="w-full min-w-[1150px] text-left text-[11px]">
+                <thead className="sticky top-0 bg-[#f4f8f5] text-[#5d6c62]">
+                  <tr>
+                    {[
+                      "Result",
+                      "Row",
+                      "Employee ID",
+                      "Professor",
+                      "Email",
+                      "Username",
+                      "Department",
+                      "Position",
+                      "Validation details",
+                    ].map((heading) => (
+                      <th key={heading} className="px-3 py-2.5 font-semibold">
+                        {heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {importRows.map((row, index) => {
+                    const validation = importValidationByRow.get(index + 1);
+                    const errors = Object.entries(validation?.errors ?? {});
+                    const warnings = validation?.warnings ?? [];
+                    const name = [row.firstname, row.middlename, row.lastname]
+                      .filter(Boolean)
+                      .join(" ");
+                    return (
+                      <tr
+                        key={row.rowNumber}
+                        className={`border-t border-[#edf1ee] align-top ${
+                          errors.length
+                            ? "bg-red-50/60"
+                            : warnings.length
+                              ? "bg-amber-50/60"
+                              : ""
+                        }`}
+                      >
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          {validation ? (
+                            <Badge tone={errors.length ? "red" : "green"}>
+                              {errors.length ? "Error" : "Ready"}
+                            </Badge>
+                          ) : (
+                            <Badge>Checking…</Badge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">{row.rowNumber}</td>
+                        <td className="px-3 py-2.5">{row.employee_id || "—"}</td>
+                        <td className="px-3 py-2.5">{name || "—"}</td>
+                        <td className="px-3 py-2.5">{row.email || "—"}</td>
+                        <td className="px-3 py-2.5">{row.username || "—"}</td>
+                        <td className="px-3 py-2.5">{row.department || "—"}</td>
+                        <td className="px-3 py-2.5">{row.position || "—"}</td>
+                        <td className="max-w-80 px-3 py-2.5">
+                          {errors.map(([field, messages]) =>
+                            messages.map((message, messageIndex) => (
+                              <p
+                                key={`${field}-${messageIndex}`}
+                                className="text-red-800"
+                              >
+                                High · {field}: {message}
+                              </p>
+                            )),
+                          )}
+                          {warnings.map((warning) => (
+                            <p key={warning} className="text-amber-800">
+                              Low · {warning}
+                            </p>
+                          ))}
+                          {errors.length === 0 && warnings.length === 0 && "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {importBusy && (
+            <p role="status" className="text-[12px] text-[#748178]">
+              Validating or importing professor rows…
+            </p>
+          )}
+
+          {importValidation && importValidation.invalidCount > 0 && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e3eae5] bg-[#fafbfa] p-3 text-[12px] text-[#35443a]">
+              <input
+                type="checkbox"
+                checked={importOnlyValid}
+                onChange={(event) => setImportOnlyValid(event.target.checked)}
+                className="mt-0.5 accent-[#3a7d4e]"
+              />
+              <span>
+                <strong>Import only valid rows</strong> — add{" "}
+                {importValidation.validCount} valid row(s) and skip{" "}
+                {importValidation.invalidCount} row(s) with high-severity errors.
+              </span>
+            </label>
+          )}
+
+          {importValidation && (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[#edf1ee] pt-3">
+              <GhostButton onClick={resetProfessorImport} disabled={importBusy}>
+                Cancel
+              </GhostButton>
+              <PrimaryButton
+                onClick={() => void confirmProfessorImport()}
+                disabled={
+                  importBusy ||
+                  importValidation.validCount === 0 ||
+                  (importValidation.invalidCount > 0 && !importOnlyValid)
+                }
+              >
+                {importBusy ? "Importing…" : "Confirm Import"}
+              </PrimaryButton>
+            </div>
+          )}
+        </Card>
+      )}
       {saveError && <p role="alert" className="mb-3 text-[12px] text-red-700">{saveError}</p>}
 
       <StatGrid className="mb-4">

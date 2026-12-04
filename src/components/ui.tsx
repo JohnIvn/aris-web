@@ -189,18 +189,20 @@ export function PrimaryButton({
   onClick,
   disabled = false,
   type = "button",
+  className = "",
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   type?: "button" | "submit" | "reset";
+  className?: string;
 }) {
   return (
     <button
       type={type}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      className={`flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-all cursor-pointer ${
+      className={`flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-all cursor-pointer ${className} ${
         disabled ? "opacity-50 cursor-not-allowed" : "active:scale-[0.99] hover:opacity-95"
       }`}
       style={{ background: BRAND }}
@@ -215,18 +217,20 @@ export function GhostButton({
   onClick,
   disabled = false,
   type = "button",
+  className = "",
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   type?: "button" | "submit" | "reset";
+  className?: string;
 }) {
   return (
     <button
       type={type}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      className={`flex items-center gap-2 h-9 px-3.5 rounded-xl text-[13px] font-medium bg-white border transition-colors cursor-pointer ${
+      className={`flex items-center gap-2 h-9 px-3.5 rounded-xl text-[13px] font-medium bg-white border transition-colors cursor-pointer ${className} ${
         disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-[#f7f9f8]"
       }`}
       style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
