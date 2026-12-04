@@ -12,6 +12,10 @@ export const apiClient = axios.create({
         delete headers["Content-Type"];
         return data;
       }
+      if (data === undefined || data === null) {
+        delete headers["Content-Type"];
+        return undefined;
+      }
       if (data && typeof data === "object") {
         headers["Content-Type"] = "application/json";
         return JSON.stringify(data);

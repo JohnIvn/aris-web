@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { BRAND } from "@/config/navigation";
 import { PrimaryButton, GhostButton } from "@/components/ui";
@@ -10,13 +10,45 @@ import PasswordField, { isPasswordValid } from "@/components/PasswordField";
 type Toast = { id: number; message: string };
 type NameKey = "firstname" | "middlename" | "lastname";
 
-// Role -> Staff ID prefix, matching the Staff Management page.
-const roles = [
+type StaffRoleResource = {
+  id: string;
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  is_active?: boolean;
+};
+
+type RoleOption = {
+  key: string;
+  prefix: string;
+  color: string;
+};
+
+const ROLE_COLORS: Record<string, string> = {
+  checker: "#3a7d4e",
+  secretary: "#3f8ecc",
+  hr: "#8a63c4",
+  accounting: "#d99a2b",
+};
+
+const FALLBACK_PALETTE = ["#3a7d4e", "#3f8ecc", "#8a63c4", "#d99a2b", "#14b8a6", "#6366f1", "#475569"];
+
+const EXCLUDED_ROLES = new Set(["admin", "administrator", "prof", "professor"]);
+
+// Role -> Staff ID prefix fallback when server roles are not yet loaded.
+const FALLBACK_ROLES: RoleOption[] = [
   { key: "Checker", prefix: "CHK", color: "#3a7d4e" },
   { key: "Secretary", prefix: "SEC", color: "#3f8ecc" },
   { key: "HR", prefix: "HR", color: "#8a63c4" },
   { key: "Accounting", prefix: "ACC", color: "#d99a2b" },
 ];
+
+function deriveRolePrefix(name: string, code?: string | null): string {
+  const cleanedCode = (code ?? "").trim().toUpperCase();
+  if (cleanedCode) return cleanedCode;
+  const letters = name.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return letters.slice(0, 3) || "STF";
+}
 
 // Letters (any language), spaces, apostrophes, hyphens and periods only. No digits.
 const cleanName = (value: string) => value.replace(/[^\p{L}\s.'-]/gu, "");
@@ -31,6 +63,29 @@ export default function AddStaff() {
   const close = () => navigate("/staff");
 
   const { data: deptResources } = useResource<{ id: string; name: string }[]>("/curriculum/departments?active=true", []);
+  const { data: roleResources, loading: rolesLoading } = useResource<StaffRoleResource[]>("/staff/roles", []);
+
+  const roles = useMemo<RoleOption[]>(() => {
+    if (!Array.isArray(roleResources) || roleResources.length === 0) {
+      return rolesLoading ? [] : FALLBACK_ROLES;
+    }
+    const filtered = roleResources.filter((r) => {
+      if (r.is_active === false) return false;
+      const normalized = (r.name ?? "").trim().toLowerCase();
+      const normalizedCode = (r.code ?? "").trim().toLowerCase();
+      return Boolean(normalized) && !EXCLUDED_ROLES.has(normalized) && !EXCLUDED_ROLES.has(normalizedCode);
+    });
+    if (filtered.length === 0) return FALLBACK_ROLES;
+    return filtered.map((r, idx) => {
+      const key = r.name.trim();
+      const color = ROLE_COLORS[key.toLowerCase()] ?? FALLBACK_PALETTE[idx % FALLBACK_PALETTE.length];
+      return {
+        key,
+        prefix: deriveRolePrefix(key, r.code),
+        color,
+      };
+    });
+  }, [roleResources, rolesLoading]);
 
   const [employeeNumber, setEmployeeNumber] = useState(""); // role prefix is fixed, e.g. "CHK-"
   const [username, setUsername] = useState("");
@@ -45,7 +100,13 @@ export default function AddStaff() {
   const [submitting, setSubmitting] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const prefix = roles.find((r) => r.key === role)!.prefix;
+  useEffect(() => {
+    if (roles.length > 0 && !roles.some((r) => r.key === role)) {
+      setRole(roles[0].key);
+    }
+  }, [roles, role]);
+
+  const prefix = roles.find((r) => r.key === role)?.prefix ?? "STF";
 
   // Escape closes the modal.
   useEffect(() => {
@@ -209,20 +270,24 @@ export default function AddStaff() {
 
           <div>
             <label className="text-[12.5px] font-medium block mb-1.5" style={{ color: "#3d4a41" }}>Role</label>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {roles.map((r) => {
-                const on = role === r.key;
-                return (
-                  <button key={r.key} type="button" onClick={() => setRole(r.key)} className="flex items-center justify-between rounded-xl border px-3 py-2.5 transition-all" style={{ borderColor: on ? r.color : "#e2e8e4", background: on ? r.color + "10" : "#fff" }}>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full" style={{ background: r.color }} />
-                      <span className="text-[13px] font-semibold" style={{ color: on ? r.color : "#111c14" }}>{r.key}</span>
-                    </span>
-                    <span className="text-[11px] font-mono" style={{ color: "#8fa394" }}>{r.prefix}-</span>
-                  </button>
-                );
-              })}
-            </div>
+            {rolesLoading && roles.length === 0 ? (
+              <p className="text-[12.5px] py-2" style={{ color: "#8fa394" }}>Loading roles...</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {roles.map((r) => {
+                  const on = role === r.key;
+                  return (
+                    <button key={r.key} type="button" onClick={() => setRole(r.key)} className="flex items-center justify-between rounded-xl border px-3 py-2.5 transition-all" style={{ borderColor: on ? r.color : "#e2e8e4", background: on ? r.color + "10" : "#fff" }}>
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full" style={{ background: r.color }} />
+                        <span className="text-[13px] font-semibold" style={{ color: on ? r.color : "#111c14" }}>{r.key}</span>
+                      </span>
+                      <span className="text-[11px] font-mono" style={{ color: "#8fa394" }}>{r.prefix}-</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div>

@@ -24,6 +24,7 @@ export type ApprovalStage = {
   description?: string;
   is_final: boolean;
   is_active: boolean;
+  deleted_at?: string | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -51,8 +52,9 @@ const SUGGESTED_ROLES = [
 ];
 
 export default function ApprovalWorkflow() {
+  const [showDeleted, setShowDeleted] = useState(false);
   const { data: rawStages, setData: setStages, loading, reload } = useResource<ApprovalStage[]>(
-    "/approvals/stages",
+    showDeleted ? "/approvals/stages?include_deleted=true" : "/approvals/stages",
     [],
   );
   const stages = Array.isArray(rawStages) ? rawStages : [];
@@ -91,8 +93,14 @@ export default function ApprovalWorkflow() {
   // Filtered and sorted stages for active tab
   const currentStages = useMemo(() => {
     return stages
-      .filter((s) => s.document_type === docTypeFilter || s.document_type === "ALL")
+      .filter((s) => !s.deleted_at && (s.document_type === docTypeFilter || s.document_type === "ALL"))
       .sort((a, b) => a.stage_order - b.stage_order);
+  }, [stages, docTypeFilter]);
+
+  const deletedStages = useMemo(() => {
+    return stages
+      .filter((s) => Boolean(s.deleted_at) && (s.document_type === docTypeFilter || s.document_type === "ALL"))
+      .sort((a, b) => (b.deleted_at || "").localeCompare(a.deleted_at || ""));
   }, [stages, docTypeFilter]);
 
   const openCreateModal = () => {
@@ -170,15 +178,35 @@ export default function ApprovalWorkflow() {
     try {
       await saveResource(`/approvals/stages/${stageToDelete.id}`, null, "DELETE");
       setFlash({
-        message: `Approval stage "${stageToDelete.label}" deactivated safely. Historical submissions remain intact.`,
+        message: `Approval stage "${stageToDelete.label}" deleted. Historical submissions remain intact.`,
         type: "success",
       });
       await reload();
       setStageToDelete(null);
     } catch (err) {
-      console.error("Failed to deactivate stage:", err);
+      console.error("Failed to delete stage:", err);
       setFlash({
-        message: err instanceof Error ? err.message : "Unable to deactivate stage.",
+        message: err instanceof Error ? err.message : "Unable to delete stage.",
+        type: "error",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestoreStage = async (stage: ApprovalStage) => {
+    setSaving(true);
+    try {
+      await saveResource(`/approvals/stages/${stage.id}/restore`, null, "POST");
+      setFlash({
+        message: `Approval stage "${stage.label}" restored to the active pipeline.`,
+        type: "success",
+      });
+      await reload();
+    } catch (err) {
+      console.error("Failed to restore stage:", err);
+      setFlash({
+        message: err instanceof Error ? err.message : "Unable to restore stage.",
         type: "error",
       });
     } finally {
@@ -328,13 +356,17 @@ export default function ApprovalWorkflow() {
         </div>
       )}
 
-      {/* Tabs for Document Types */}
-      <div className="mb-4">
+      {/* Tabs for Document Types + Show Deleted Option */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Tabs
           tabs={["Accomplishment Reports", "Daily Time Records"]}
           value={activeTab}
           onChange={setActiveTab}
         />
+        <label className="flex items-center gap-2 text-[12px] font-medium text-[#3d4a41] cursor-pointer select-none">
+          <Toggle on={showDeleted} onChange={setShowDeleted} />
+          <span>Show deleted</span>
+        </label>
       </div>
 
       {/* Visual Pipeline Rail */}
@@ -530,15 +562,79 @@ export default function ApprovalWorkflow() {
                   type="button"
                   onClick={() => setStageToDelete(stage)}
                   className="px-2 py-1 rounded-lg text-[11.5px] font-semibold text-[#c0392b] hover:bg-[#fdf3f2] transition-colors cursor-pointer"
-                  title="Deactivate stage"
+                  title="Delete stage"
                 >
-                  Deactivate
+                  Delete
                 </button>
               </div>
             </div>
           ))
         )}
       </Card>
+
+      {/* Deleted Stages (Soft-Deleted) */}
+      {showDeleted && (
+        <Card className="p-0 overflow-hidden mt-4">
+          <div
+            className="flex items-center justify-between px-4 py-3 border-b"
+            style={{ background: "#fdfafa", borderColor: "#f2e8e8" }}
+          >
+            <div>
+              <p className="text-[12.5px] font-bold text-[#111c14]">
+                Deleted Stages ({deletedStages.length})
+              </p>
+              <p className="text-[11px] text-[#8fa394]">
+                Soft-deleted stages preserved for historical paper flow records. You can restore them anytime.
+              </p>
+            </div>
+          </div>
+
+          {deletedStages.length === 0 ? (
+            <div className="py-8 text-center text-[12.5px] text-[#8fa394]">
+              No deleted stages for {activeTab}.
+            </div>
+          ) : (
+            deletedStages.map((stage) => (
+              <div
+                key={stage.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b last:border-b-0 text-[12.5px] bg-[#fcfcfc]"
+                style={{ borderColor: "#f2f4f2" }}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-3 h-3 rounded-full flex-shrink-0 opacity-60"
+                    style={{ background: stage.color || "#3a7d4e" }}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold text-[#5a6b5e] truncate">
+                        {stage.label}
+                      </p>
+                      <Badge tone="red">Deleted</Badge>
+                      <Badge tone={stage.document_type === "AR" ? "blue" : "green"}>
+                        {stage.document_type}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-[#8fa394] mt-0.5">
+                      Role: {stage.role_name || stage.label}
+                      {stage.deleted_at && ` · Deleted ${new Date(stage.deleted_at).toLocaleDateString()}`}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleRestoreStage(stage)}
+                  className="px-3 py-1.5 rounded-lg text-[11.5px] font-semibold border border-[#cce4d6] bg-[#f0f7f3] text-[#2f5c3e] hover:bg-[#e1f0e7] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Restore
+                </button>
+              </div>
+            ))
+          )}
+        </Card>
+      )}
 
       {/* Add / Edit Stage Modal */}
       <Modal
@@ -714,11 +810,11 @@ export default function ApprovalWorkflow() {
         </div>
       </Modal>
 
-      {/* Deactivate Confirmation Modal */}
+      {/* Delete Confirmation Modal */}
       <Modal
         isOpen={!!stageToDelete}
         onClose={() => setStageToDelete(null)}
-        title="Deactivate Approval Stage"
+        title="Delete Approval Stage"
         icon={
           <div className="w-14 h-14 rounded-full flex items-center justify-center bg-[#fdf3f2] text-[#c0392b]">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-7 h-7">
@@ -730,17 +826,16 @@ export default function ApprovalWorkflow() {
           <>
             <GhostButton onClick={() => setStageToDelete(null)}>Cancel</GhostButton>
             <PrimaryButton onClick={handleDeleteStage} disabled={saving}>
-              {saving ? "Deactivating..." : "Yes, Deactivate"}
+              {saving ? "Deleting..." : "Yes, Delete"}
             </PrimaryButton>
           </>
         }
       >
         <p className="text-[13px] text-[#3d4a41] leading-relaxed">
-          Are you sure you want to deactivate the stage <strong>&ldquo;{stageToDelete?.label}&rdquo;</strong>?
+          Are you sure you want to delete the stage <strong>&ldquo;{stageToDelete?.label}&rdquo;</strong>?
         </p>
         <p className="mt-2 text-[11.5px] text-[#8fa394] leading-relaxed">
-          Historical paper flow applications that used this stage will remain 100% safe and intact.
-          Future submissions will simply bypass this step.
+          This stage will be removed from the active flow. Historical paper flow applications that used this stage will remain 100% safe and intact.
         </p>
       </Modal>
 

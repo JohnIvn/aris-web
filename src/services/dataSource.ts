@@ -34,6 +34,10 @@ export async function saveResource<T>(
 	payload: unknown,
 	method: "POST" | "PUT" | "PATCH" | "DELETE" = "POST",
 ): Promise<T> {
-	const response = await apiClient.request<T | ApiEnvelope<T>>({ url: endpoint, method, data: payload });
+	const response = await apiClient.request<T | ApiEnvelope<T>>({
+		url: endpoint,
+		method,
+		...(payload !== undefined && payload !== null ? { data: payload } : {}),
+	});
 	return unwrap(response.data);
 }
