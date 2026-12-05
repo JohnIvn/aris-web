@@ -635,15 +635,15 @@ export default function Professors() {
         subtitle={`${items.length} faculty across ${departments.length || 6} colleges.`}
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
-            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => void downloadTemplate()}>
+            <GhostButton onClick={() => void downloadTemplate()}>
               <Download size={15} />
               Template
             </GhostButton>
-            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => importFileInput.current?.click()}>
+            <GhostButton onClick={() => importFileInput.current?.click()}>
               <FileUp size={15} />
               Import Excel
             </GhostButton>
-            <PrimaryButton className="col-span-2 w-full justify-center whitespace-nowrap xl:col-span-1 xl:w-auto" onClick={() => navigate("/professors/new")}>
+            <PrimaryButton className="col-span-2" onClick={() => navigate("/professors/new")}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
               Add Professor
             </PrimaryButton>

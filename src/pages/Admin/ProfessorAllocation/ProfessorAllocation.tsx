@@ -2183,7 +2183,7 @@ export default function ProfessorAllocation() {
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             <GhostButton
-              className="w-full justify-center whitespace-nowrap xl:w-auto"
+              
               onClick={() => void exportAllocations()}
               disabled={exportBusy}
             >
@@ -2196,7 +2196,7 @@ export default function ProfessorAllocation() {
               </span>
             </GhostButton>
             <GhostButton
-              className="w-full justify-center whitespace-nowrap xl:w-auto"
+              
               onClick={() => void downloadAllocationTemplate()}
             >
               <Download size={15} />
@@ -2204,7 +2204,7 @@ export default function ProfessorAllocation() {
               <span className="hidden sm:inline">Template</span>
             </GhostButton>
             <GhostButton
-              className="w-full justify-center whitespace-nowrap xl:w-auto"
+              
               onClick={() => fileInput.current?.click()}
             >
               <FileUp size={15} />
@@ -2212,7 +2212,7 @@ export default function ProfessorAllocation() {
               <span className="hidden sm:inline">Import Excel</span>
             </GhostButton>
             <GhostButton
-              className="w-full justify-center whitespace-nowrap xl:w-auto"
+              
               onClick={() => {
                 const term = detectTerm(new Date(), options.allocation_config);
                 setActivePanel("roomSchedule");

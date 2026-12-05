@@ -297,14 +297,14 @@ export default function ApprovalWorkflow() {
         subtitle="Configure dynamic multi-stage approval pipelines for faculty submissions."
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
-            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => setShowResetConfirm(true)}>
+            <GhostButton onClick={() => setShowResetConfirm(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-4 h-4">
                 <path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M3 3v5h5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               Reset to Default
             </GhostButton>
-            <PrimaryButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={openCreateModal}>
+            <PrimaryButton onClick={openCreateModal}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <line x1="12" y1="5" x2="12" y2="19" />
                 <line x1="5" y1="12" x2="19" y2="12" />

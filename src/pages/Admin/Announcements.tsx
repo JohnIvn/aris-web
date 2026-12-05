@@ -700,9 +700,9 @@ export default function Announcements() {
         align="left"
         fullScreenMobile
         actions={
-          <div className="flex w-full flex-col-reverse justify-end gap-2 sm:flex-row">
-            <GhostButton className="w-full justify-center sm:w-auto" onClick={closeEditModal}>Cancel</GhostButton>
-            <PrimaryButton className="w-full justify-center sm:w-auto" onClick={saveAnnouncement}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton onClick={closeEditModal}>Cancel</GhostButton>
+            <PrimaryButton onClick={saveAnnouncement}>
               {saving ? (
                 <span>Saving…</span>
               ) : (

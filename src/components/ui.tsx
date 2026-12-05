@@ -220,27 +220,32 @@ export function PageTitle({
     </div>
   );
 }
-
 export function PrimaryButton({
   children,
   onClick,
   disabled = false,
   type = "button",
   className = "",
+  mobileFullWidth = false,
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   type?: "button" | "submit" | "reset";
   className?: string;
+  mobileFullWidth?: boolean;
 }) {
   return (
     <button
       type={type}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      className={`flex h-11 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-[13px] font-semibold text-white transition-all cursor-pointer sm:h-9 ${className} ${
-        disabled ? "opacity-50 cursor-not-allowed" : "active:scale-[0.99] hover:opacity-95"
+      className={`flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-[13px] font-semibold text-white transition-all cursor-pointer sm:h-9 xl:w-auto ${
+        mobileFullWidth ? "col-span-2 xl:col-span-1" : ""
+      } ${className} ${
+        disabled
+          ? "opacity-50 cursor-not-allowed"
+          : "active:scale-[0.99] hover:opacity-95"
       }`}
       style={{ background: BRAND }}
     >
@@ -255,20 +260,26 @@ export function GhostButton({
   disabled = false,
   type = "button",
   className = "",
+  mobileFullWidth = false,
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   type?: "button" | "submit" | "reset";
   className?: string;
+  mobileFullWidth?: boolean;
 }) {
   return (
     <button
       type={type}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      className={`flex h-11 items-center gap-2 whitespace-nowrap rounded-xl border bg-white px-3.5 text-[13px] font-medium transition-colors cursor-pointer sm:h-9 ${className} ${
-        disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-[#f7f9f8]"
+      className={`flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border bg-white px-3.5 text-[13px] font-medium transition-colors cursor-pointer sm:h-9 xl:w-auto ${
+        mobileFullWidth ? "col-span-2 xl:col-span-1" : ""
+      } ${className} ${
+        disabled
+          ? "opacity-50 cursor-not-allowed"
+          : "hover:bg-[#f7f9f8]"
       }`}
       style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
     >

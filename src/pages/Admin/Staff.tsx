@@ -1042,8 +1042,10 @@ export default function Staff() {
           {saveError}
         </p>
       )}
-
-      <StatGrid columns={2} className="mb-4">
+      <StatGrid
+        columns={2}
+        className="mb-4 grid-cols-2 sm:grid-cols-4 lg:!grid-cols-5"
+      >
         <StatCard label="Total Staff" value={staff.length} />
 
         {(["Checker", "Secretary", "HR", "Accounting"] as const).map((r) => (
@@ -1051,7 +1053,7 @@ export default function Staff() {
             key={r}
             className={
               r === "Accounting"
-                ? "col-span-2 w-[48%] mx-auto"
+                ? "col-span-2 w-[48%] sm:col-span-1 sm:w-full mx-auto"
                 : ""
             }
             label={
