@@ -216,7 +216,7 @@ export function PageTitle({
           </p>
         )}
       </div>
-      {action && <div className="flex w-full min-w-0 flex-wrap items-center gap-2 2xl:w-auto">{action}</div>}
+      {action && <div className="flex justify-end w-full min-w-0 flex-wrap items-center gap-2 2xl:w-auto">{action}</div>}
     </div>
   );
 }
