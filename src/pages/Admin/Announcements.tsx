@@ -295,17 +295,17 @@ export default function Announcements() {
       {actionNotice && (
         <div
           role="status"
-          className="flex items-center justify-between px-4 py-3 rounded-2xl border text-[13px] bg-[#f0f9f3] text-[#2f7043] border-[#c2e4cc]"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl border text-[13px] bg-[#f0f9f3] text-[#2f7043] border-[#c2e4cc]"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
               <path d="M20 6L9 17l-5-5" />
             </svg>
-            <span>{actionNotice}</span>
+            <span className="break-words">{actionNotice}</span>
           </div>
           <button
             onClick={() => setActionNotice(null)}
-            className="text-[#2f7043] opacity-70 hover:opacity-100 font-bold ml-4"
+            className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#2f7043] opacity-70 hover:bg-[#e3f3e8] hover:opacity-100 sm:ml-4 sm:h-9 sm:w-9"
           >
             ✕
           </button>
@@ -318,6 +318,7 @@ export default function Announcements() {
           label="Total Broadcasts"
           value={totalCount}
           detail="All notifications in the system"
+          hideDetailOnMobile
           badge={<Badge tone="gray">Total</Badge>}
         />
         <StatCard
@@ -325,6 +326,7 @@ export default function Announcements() {
           value={sentCount}
           valueColor="#2f7043"
           detail="Currently live for recipients"
+          hideDetailOnMobile
           badge={<Badge tone="green">Active</Badge>}
         />
         <StatCard
@@ -332,6 +334,7 @@ export default function Announcements() {
           value={pinnedCount}
           valueColor="#3a7d4e"
           detail="Highlighted at top of feeds"
+          hideDetailOnMobile
           badge={<Badge tone="blue">Pinned</Badge>}
         />
         <StatCard
@@ -339,46 +342,42 @@ export default function Announcements() {
           value={draftOrScheduledCount}
           valueColor="#996515"
           detail="Upcoming or pending broadcast"
+          hideDetailOnMobile
           badge={<Badge tone="amber">Pending</Badge>}
         />
       </StatGrid>
 
       {/* Search, Filter Bar */}
-      <Card className="p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-3 flex-1">
-            <SearchInput
-              placeholder="Search announcements, tags, or message…"
-              value={search}
-              onChange={setSearch}
-              className="w-64"
-            />
-            {/* Audience filter */}
-            <div className="flex items-center gap-1.5 text-[12.5px]" style={{ color: "#5a6b5e" }}>
-              <span>Audience:</span>
+      <Card className="p-3 sm:p-4">
+        <div className="grid min-w-0 grid-cols-2 gap-3 lg:flex lg:items-center lg:justify-between">
+          <div className="col-span-2 grid min-w-0 grid-cols-2 gap-3 lg:flex lg:flex-1 lg:flex-wrap lg:items-center">
+            <div className="col-span-2 min-w-0 lg:col-span-1">
+              <SearchInput
+                placeholder="Search announcements, tags, or message…"
+                value={search}
+                onChange={setSearch}
+                className="w-full lg:w-64"
+              />
+            </div>
+            <label className="flex min-w-0 flex-col gap-1 text-[12.5px] text-[#5a6b5e] lg:flex-row lg:items-center lg:gap-1.5">
+              <span className="font-medium">Audience</span>
               <select
                 value={audienceFilter}
                 onChange={(e) => setAudienceFilter(e.target.value)}
-                className="h-9 px-2.5 rounded-xl border bg-white text-[12.5px] outline-none"
-                style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+                className="h-11 w-full min-w-0 rounded-xl border bg-white px-2.5 text-[12.5px] text-[#111c14] outline-none lg:h-9 lg:w-auto"
+                style={{ borderColor: "#e2e8e4" }}
               >
                 <option value="All">All Audiences</option>
-                {audienceOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
+                {audienceOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
               </select>
-            </div>
-
-            {/* Status filter */}
-            <div className="flex items-center gap-1.5 text-[12.5px]" style={{ color: "#5a6b5e" }}>
-              <span>Status:</span>
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-[12.5px] text-[#5a6b5e] lg:flex-row lg:items-center lg:gap-1.5">
+              <span className="font-medium">Status</span>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-9 px-2.5 rounded-xl border bg-white text-[12.5px] outline-none"
-                style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+                className="h-11 w-full min-w-0 rounded-xl border bg-white px-2.5 text-[12.5px] text-[#111c14] outline-none lg:h-9 lg:w-auto"
+                style={{ borderColor: "#e2e8e4" }}
               >
                 <option value="All">All Statuses</option>
                 <option value="sent">Sent / Published</option>
@@ -386,7 +385,7 @@ export default function Announcements() {
                 <option value="scheduled">Scheduled</option>
                 <option value="archived">Archived</option>
               </select>
-            </div>
+            </label>
           </div>
 
           {(search || audienceFilter !== "All" || statusFilter !== "All" || tab !== "All") && (
@@ -397,7 +396,7 @@ export default function Announcements() {
                 setStatusFilter("All");
                 setTab("All");
               }}
-              className="text-[12px] font-medium text-[#c0392b] hover:underline self-end lg:self-center"
+              className="col-span-2 min-h-11 w-full self-end text-right text-[12px] font-medium text-[#c0392b] hover:underline lg:col-span-1 lg:w-auto lg:self-center"
             >
               Reset Filters
             </button>
@@ -409,7 +408,7 @@ export default function Announcements() {
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div>
           {/* Category Tabs */}
-          <div className="mb-4">
+          <div className="mb-4 w-full sm:w-fit [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
             <Tabs tabs={tabs} value={tab} onChange={setTab} />
           </div>
 
@@ -491,12 +490,12 @@ export default function Announcements() {
                       </div>
 
                       {/* Card Action Controls: Quick Pin, Edit, Delete */}
-                      <div className="flex items-center gap-1 flex-shrink-0">
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           onClick={() => togglePin(p)}
                           title={p.pinned ? "Unpin this announcement" : "Pin this announcement"}
-                          className="p-1.5 rounded-lg border text-[#5a6b5e] hover:bg-[#f4f6f5] hover:text-[#111c14] transition-colors"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14] sm:h-9 sm:w-9"
                           style={{ borderColor: "#e2e8e4" }}
                         >
                           <svg
@@ -514,7 +513,7 @@ export default function Announcements() {
                           type="button"
                           onClick={() => openEditModal(p)}
                           title="Edit Announcement"
-                          className="p-1.5 rounded-lg border text-[#5a6b5e] hover:bg-[#f4f6f5] hover:text-[#111c14] transition-colors"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14] sm:h-9 sm:w-9"
                           style={{ borderColor: "#e2e8e4" }}
                         >
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
@@ -530,7 +529,7 @@ export default function Announcements() {
                             setDeleteModalOpen(true);
                           }}
                           title="Delete Announcement"
-                          className="p-1.5 rounded-lg border text-[#c0392b] hover:bg-red-50 transition-colors"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#c0392b] transition-colors hover:bg-red-50 sm:h-9 sm:w-9"
                           style={{ borderColor: "#e2e8e4" }}
                         >
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
@@ -699,10 +698,11 @@ export default function Announcements() {
         title={formMode === "create" ? "New Announcement" : "Edit Announcement"}
         size="lg"
         align="left"
+        fullScreenMobile
         actions={
-          <div className="flex items-center justify-end gap-2 w-full">
-            <GhostButton onClick={closeEditModal}>Cancel</GhostButton>
-            <PrimaryButton onClick={saveAnnouncement}>
+          <div className="flex w-full flex-col-reverse justify-end gap-2 sm:flex-row">
+            <GhostButton className="w-full justify-center sm:w-auto" onClick={closeEditModal}>Cancel</GhostButton>
+            <PrimaryButton className="w-full justify-center sm:w-auto" onClick={saveAnnouncement}>
               {saving ? (
                 <span>Saving…</span>
               ) : (
@@ -864,8 +864,9 @@ export default function Announcements() {
         title={activeItem?.title || "Announcement Details"}
         size="lg"
         align="left"
+        fullScreenMobile
         actions={
-          <div className="flex items-center justify-between w-full">
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               {activeItem && (
                 <button
@@ -875,7 +876,7 @@ export default function Announcements() {
                     setDetailModalOpen(false);
                     openEditModal(itm);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12.5px] font-medium hover:bg-[#f7f9f8]"
+                  className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-medium hover:bg-[#f7f9f8] sm:h-9 sm:w-auto"
                   style={{ borderColor: "#e2e8e4", color: "#111c14" }}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
@@ -886,7 +887,7 @@ export default function Announcements() {
                 </button>
               )}
             </div>
-            <PrimaryButton onClick={() => setDetailModalOpen(false)}>Close</PrimaryButton>
+            <PrimaryButton className="w-full justify-center sm:w-auto" onClick={() => setDetailModalOpen(false)}>Close</PrimaryButton>
           </div>
         }
       >
@@ -925,7 +926,7 @@ export default function Announcements() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-[12px]" style={{ color: "#8fa394" }}>
+            <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2" style={{ color: "#8fa394" }}>
               <div>
                 <span className="font-semibold block text-[#3d4a41]">Published Date:</span>
                 <span>{formatPublishedAt(activeItem.publishedAt)}</span>

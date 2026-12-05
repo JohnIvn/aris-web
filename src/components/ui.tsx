@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { BRAND } from "@/config/navigation";
 
 export function Card({
@@ -23,6 +25,7 @@ export function Card({
   );
 }
 
+
 export function StatCard({
   label,
   value,
@@ -30,6 +33,7 @@ export function StatCard({
   detail,
   badge,
   footer,
+  hideDetailOnMobile = false,
   className = "",
 }: {
   label: ReactNode;
@@ -38,20 +42,47 @@ export function StatCard({
   detail?: ReactNode;
   badge?: ReactNode;
   footer?: ReactNode;
+  hideDetailOnMobile?: boolean;
   className?: string;
 }) {
   return (
-    <Card className={`py-4 ${className}`}>
-      <p className="text-[12px]" style={{ color: "#8fa394" }}>{label}</p>
-      <div className="flex flex-wrap items-end justify-between gap-2 mt-1">
-        <p className="text-[24px] font-bold tracking-tight tabular-nums" style={{ color: valueColor }}>{value}</p>
-        {badge}
+    <Card className={`p-4 min-w-0 ${className}`}>
+      <p
+        className="text-[12px] leading-snug break-words"
+        style={{ color: "#8fa394" }}
+      >
+        {label}
+      </p>
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mt-2">
+        <p
+          className="text-[24px] font-bold tracking-tight tabular-nums break-words"
+          style={{ color: valueColor }}
+        >
+          {value}
+        </p>
+
+        {badge && (
+          <div className="self-start sm:self-auto shrink-0">
+            {badge}
+          </div>
+        )}
       </div>
-      {detail && <div className="text-[11.5px] mt-1" style={{ color: "#8fa394" }}>{detail}</div>}
+
+      {detail && (
+        <div
+          className={`${hideDetailOnMobile ? "hidden sm:block" : ""} mt-2 text-[11.5px] break-words`}
+          style={{ color: "#8fa394" }}
+        >
+          {detail}
+        </div>
+      )}
+
       {footer}
     </Card>
   );
 }
+
 
 export function StatGrid({
   children,
@@ -63,14 +94,20 @@ export function StatGrid({
   className?: string;
 }) {
   const columnClass = {
-    2: "grid-cols-2",
-    3: "grid-cols-2 md:grid-cols-3",
-    4: "grid-cols-2 lg:grid-cols-4",
-    5: "grid-cols-2 lg:grid-cols-5",
+    2: "grid-cols-2 sm:grid-cols-2",
+    3: "grid-cols-2 sm:grid-cols-2 lg:grid-cols-3",
+    4: "grid-cols-2 sm:grid-cols-2 lg:grid-cols-4",
+    5: "grid-cols-2 sm:grid-cols-2 lg:grid-cols-5",
   }[columns];
 
-  return <div className={`grid ${columnClass} gap-3 ${className}`}>{children}</div>;
+  return (
+    <div className={`grid ${columnClass} ${className} gap-3`}>
+      {children}
+    </div>
+  );
 }
+
+
 
 export function CardHeader({
   title,
@@ -165,7 +202,7 @@ export function PageTitle({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-4 flex min-w-0 flex-col gap-3 2xl:flex-row 2xl:items-end 2xl:justify-between">
       <div>
         <h1
           className="text-[22px] font-bold tracking-tight"
@@ -179,7 +216,7 @@ export function PageTitle({
           </p>
         )}
       </div>
-      {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="flex w-full min-w-0 flex-wrap items-center gap-2 2xl:w-auto">{action}</div>}
     </div>
   );
 }
@@ -202,7 +239,7 @@ export function PrimaryButton({
       type={type}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      className={`flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-all cursor-pointer ${className} ${
+      className={`flex h-11 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-[13px] font-semibold text-white transition-all cursor-pointer sm:h-9 ${className} ${
         disabled ? "opacity-50 cursor-not-allowed" : "active:scale-[0.99] hover:opacity-95"
       }`}
       style={{ background: BRAND }}
@@ -230,7 +267,7 @@ export function GhostButton({
       type={type}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      className={`flex items-center gap-2 h-9 px-3.5 rounded-xl text-[13px] font-medium bg-white border transition-colors cursor-pointer ${className} ${
+      className={`flex h-11 items-center gap-2 whitespace-nowrap rounded-xl border bg-white px-3.5 text-[13px] font-medium transition-colors cursor-pointer sm:h-9 ${className} ${
         disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-[#f7f9f8]"
       }`}
       style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
@@ -260,7 +297,7 @@ export function SearchInput({
   };
   return (
     <div
-      className="flex items-center gap-2 h-9 px-3 rounded-xl bg-white border"
+      className="flex h-11 w-full min-w-0 items-center gap-2 rounded-xl border bg-white px-3 sm:h-9 lg:w-auto"
       style={{ borderColor: "#e2e8e4" }}
     >
       <svg
@@ -277,7 +314,7 @@ export function SearchInput({
         value={v}
         onChange={(e) => update(e.target.value)}
         placeholder={placeholder}
-        className={`bg-transparent outline-none text-[13px] ${className}`}
+        className={`min-w-0 flex-1 bg-transparent text-[13px] outline-none ${className}`}
         style={{ color: "#111c14" }}
       />
     </div>
@@ -328,7 +365,7 @@ export function Tabs({
         <button
           key={t}
           onClick={() => onChange(t)}
-          className="text-[12.5px] font-medium px-3 py-1.5 rounded-lg transition-colors"
+          className="min-h-11 whitespace-nowrap rounded-lg px-3 text-[12.5px] font-medium transition-colors sm:min-h-0 sm:py-1.5"
           style={{
             background: value === t ? "#fff" : "transparent",
             color: value === t ? "#111c14" : "#8fa394",
@@ -354,6 +391,8 @@ export function Modal({
   icon,
   size = "sm",
   align = "center",
+  fullScreenMobile = false,
+  portalToBody = false,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -365,45 +404,65 @@ export function Modal({
   size?: "sm" | "lg";
   /** Content alignment. Confirm dialogs center, detail panels left-align. */
   align?: "center" | "left";
+  /** Expand detail dialogs to the viewport on mobile while retaining desktop sizing. */
+  fullScreenMobile?: boolean;
+  /** Render the overlay outside scrollable page containers. */
+  portalToBody?: boolean;
 }) {
   if (!isOpen) return null;
   const isWide = size === "lg";
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-200" onClick={onClose}>
+  const modal = (
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 ${fullScreenMobile ? "p-3 sm:p-4" : "p-4"}`} onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={(event) => event.stopPropagation()}
-        className={`bg-white rounded-3xl w-full ${
+        className={`flex w-full flex-col bg-white shadow-2xl ${
           isWide ? "max-w-3xl" : "max-w-sm"
-        } shadow-2xl p-6 flex flex-col ${
+        } ${fullScreenMobile ? "h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] max-w-none rounded-2xl p-0 sm:h-auto sm:max-h-[88vh] sm:max-w-3xl sm:rounded-3xl sm:p-6" : "max-h-[88vh] rounded-3xl p-6"} ${
           align === "center" ? "items-center text-center" : "text-left"
-        } max-h-[88vh] transform transition-all scale-100`}
+        } transform transition-all scale-100`}
       >
         {icon && <div className="mb-4">{icon}</div>}
-        <h2
-          className="text-[18px] font-bold mb-2 tracking-tight"
-          style={{ color: "#111c14" }}
-        >
-          {title}
-        </h2>
+        {fullScreenMobile ? (
+          <div className="flex w-full shrink-0 items-center justify-between gap-3 border-b border-[#eef1ef] px-4 py-3 sm:mb-2 sm:border-0 sm:px-0 sm:py-0">
+            <h2 className="min-w-0 flex-1 break-words text-[16px] font-bold leading-snug tracking-tight text-[#111c14] sm:text-[18px]">
+              {title}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#5a6b5e] hover:bg-[#f4f6f5] sm:hidden"
+            >
+              <X size={19} />
+            </button>
+          </div>
+        ) : (
+          <h2 className="mb-2 text-[18px] font-bold tracking-tight" style={{ color: "#111c14" }}>
+            {title}
+          </h2>
+        )}
         <div
-          className={`text-[14px] mb-6 leading-relaxed ${
-            isWide ? "overflow-y-auto pr-1 min-h-0" : ""
+          className={`text-[14px] leading-relaxed ${
+            fullScreenMobile
+              ? "mb-0 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:mb-6 sm:px-0 sm:pb-0"
+              : `mb-6 ${isWide ? "overflow-y-auto pr-1 min-h-0" : ""}`
           }`}
           style={{ color: "#5a6b5e" }}
         >
           {children}
         </div>
         {actions && (
-          <div className="flex w-full items-center justify-center gap-3">
+          <div className={`flex w-full shrink-0 items-center justify-center gap-3 ${fullScreenMobile ? "border-t border-[#eef1ef] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:border-0 sm:p-0" : ""}`}>
             {actions}
           </div>
         )}
       </div>
     </div>
   );
+  return portalToBody ? createPortal(modal, document.body) : modal;
 }
 
 /* ─── Shared submission detail ─────────────────────────────────────────────── */
@@ -605,7 +664,7 @@ export function SubmissionDetail({
   const tone = statusTone[status];
 
   return (
-    <div className="space-y-3.5">
+    <div className="min-w-0 space-y-3.5">
       {/* Subject + status */}
       <div
         className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
@@ -637,7 +696,7 @@ export function SubmissionDetail({
       </div>
 
       <DetailSection title="01 · Record Information">
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
           <DetailField
             label="Record Type"
             value={
@@ -654,7 +713,7 @@ export function SubmissionDetail({
 
       {event && (
         <DetailSection title="02 · Action Details">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
             <DetailField label="Action" value={<span className="font-medium">{event}</span>} />
             <DetailField label="Status" value={<Badge tone={tone} dot>{status}</Badge>} />
           </div>
@@ -662,7 +721,7 @@ export function SubmissionDetail({
       )}
 
       <DetailSection title="03 · Faculty Information">
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
           <DetailField label="Name" value={r.facultyName} />
           <DetailField label="Faculty #" value={r.facultyNumber} />
           <DetailField label="College" value={r.college} />

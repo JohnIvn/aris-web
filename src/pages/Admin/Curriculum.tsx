@@ -19,6 +19,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
+import { Download, FileUp, X } from "lucide-react";
 import {
   Card,
   PageTitle,
@@ -36,6 +37,11 @@ import {
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
 import { saveResource } from "@/services/dataSource";
+import {
+  downloadCourseTemplate,
+  parseCourseFile,
+  type CourseImportRow,
+} from "./curriculumWorkbook";
 
 export type College = {
   id: string;
@@ -503,7 +509,7 @@ function DataTable<T extends { id: string }>({
 
   if (rows.length === 0) {
     return (
-      <div className="px-4 py-12 text-center text-[13px]" style={{ color: "#8fa394" }}>
+      <div className="w-full min-w-0 max-w-full px-4 py-12 text-center text-[13px]" style={{ color: "#8fa394" }}>
         {emptyText}
       </div>
     );
@@ -515,7 +521,7 @@ function DataTable<T extends { id: string }>({
       <div
         ref={scrollRef}
         {...handlers}
-        className={`hidden overflow-x-auto overscroll-x-contain lg:block ${
+        className={`hidden overflow-x-auto overscroll-x-contain xl:block ${
           dragging ? "cursor-grabbing select-none" : "cursor-grab"
         }`}
         style={{ WebkitOverflowScrolling: "touch" }}
@@ -587,7 +593,7 @@ function DataTable<T extends { id: string }>({
         </table>
       </div>
 
-      <div className="divide-y lg:hidden" style={{ borderColor: "#f2f4f2" }}>
+      <div className="divide-y xl:hidden" style={{ borderColor: "#f2f4f2" }}>
         {rows.map((row, i) => (
           <div
             key={row.id}
@@ -764,7 +770,104 @@ export default function Curriculum() {
   // Feedback notifications
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const courseImportInput = useRef<HTMLInputElement>(null);
+  const [courseImportRows, setCourseImportRows] = useState<CourseImportRow[]>([]);
+  const [courseImportError, setCourseImportError] = useState("");
+  const [courseImportComplete, setCourseImportComplete] = useState("");
+  const [courseImportBusy, setCourseImportBusy] = useState(false);
 
+  const courseImportPreview = useMemo(() => {
+    const seenCodes = new Set(overview.courses.map((course) => course.code.trim().toUpperCase()));
+    const departmentNames = new Map(
+      overview.departments.map((department) => [department.name.trim().toLowerCase(), department.name]),
+    );
+
+    return courseImportRows.map((row) => {
+      const errors: string[] = [];
+      const code = row.code.trim().toUpperCase();
+      const title = row.title.trim();
+      const department = row.department.trim();
+      const rawUnits = row.units.trim();
+      const units = rawUnits ? Number(rawUnits) : 3;
+      const activeValue = row.active.trim().toLowerCase();
+      let is_active = true;
+
+      if (!code) errors.push("Course code is required.");
+      else if (seenCodes.has(code)) errors.push("Course code already exists in this list or workbook.");
+      if (code) seenCodes.add(code);
+      if (!title) errors.push("Course title is required.");
+      if (!Number.isInteger(units) || units < 1 || units > 12) {
+        errors.push("Units must be a whole number from 1 to 12.");
+      }
+      const departmentName = department ? departmentNames.get(department.toLowerCase()) : null;
+      if (department && !departmentName) errors.push("Department does not match an existing department.");
+      if (["false", "no", "0", "inactive"].includes(activeValue)) is_active = false;
+      else if (activeValue && !["true", "yes", "1", "active"].includes(activeValue)) {
+        errors.push("Active must be TRUE or FALSE.");
+      }
+
+      return {
+        row,
+        errors,
+        payload: {
+          code,
+          title,
+          department_name: departmentName || null,
+          units,
+          description: row.description.trim() || null,
+          is_active,
+        },
+      };
+    });
+  }, [courseImportRows, overview.courses, overview.departments]);
+
+  const validCourseImportCount = courseImportPreview.filter((row) => row.errors.length === 0).length;
+
+  const resetCourseImport = () => {
+    setCourseImportRows([]);
+    setCourseImportError("");
+  };
+
+  const selectCourseImportFile = async (file?: File) => {
+    if (!file) return;
+    setCourseImportError("");
+    setCourseImportComplete("");
+    try {
+      setCourseImportRows(await parseCourseFile(file));
+    } catch (error) {
+      setCourseImportRows([]);
+      setCourseImportError(error instanceof Error ? error.message : "Unable to read course workbook.");
+    }
+  };
+
+  const importCourses = async () => {
+    const validRows = courseImportPreview.filter((row) => row.errors.length === 0);
+    if (!validRows.length) return;
+    setCourseImportBusy(true);
+    setCourseImportError("");
+    let imported = 0;
+    const failures: string[] = [];
+
+    for (const { row, payload } of validRows) {
+      try {
+        const created = await saveResource<Course>("/curriculum/courses", payload, "POST");
+        setOverview((current) => ({
+          ...current,
+          courses: [...current.courses, created],
+          stats: { ...current.stats, total_courses: current.stats.total_courses + 1 },
+        }));
+        imported += 1;
+      } catch (error) {
+        failures.push(`Row ${row.rowNumber}: ${error instanceof Error ? error.message : "Unable to create course."}`);
+      }
+    }
+
+    setCourseImportComplete(`Added ${imported} course(s).${failures.length ? ` ${failures.length} row(s) failed.` : ""}`);
+    if (failures.length) setCourseImportError(failures.join(" "));
+    if (imported > 0) void reload();
+    setCourseImportBusy(false);
+    if (!failures.length) resetCourseImport();
+  };
   // Extract all assigned academic programs / degree offerings for a college
   const getCollegePrograms = useCallback((col: College) => {
     const fromDesc = (col.description || "")
@@ -1463,8 +1566,8 @@ export default function Curriculum() {
         title="Curriculum Management"
         subtitle="School Information"
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <GhostButton onClick={reload}>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <GhostButton className="min-w-[7rem] flex-1 justify-center sm:flex-none" onClick={reload}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <path d="M23 4v6h-6M1 20v-6h6" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
@@ -1472,7 +1575,7 @@ export default function Curriculum() {
               Refresh
             </GhostButton>
             {activeTab === "Colleges" && (
-              <PrimaryButton onClick={openAddCollege}>
+              <PrimaryButton className="min-w-[8rem] flex-1 justify-center sm:flex-none" onClick={openAddCollege}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -1480,7 +1583,7 @@ export default function Curriculum() {
               </PrimaryButton>
             )}
             {activeTab === "Departments" && (
-              <PrimaryButton onClick={openAddDept}>
+              <PrimaryButton className="min-w-[8rem] flex-1 justify-center sm:flex-none" onClick={openAddDept}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -1488,7 +1591,7 @@ export default function Curriculum() {
               </PrimaryButton>
             )}
             {activeTab === "Programs" && (
-              <PrimaryButton onClick={openAddProgram}>
+              <PrimaryButton className="min-w-[8rem] flex-1 justify-center sm:flex-none" onClick={openAddProgram}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -1496,7 +1599,7 @@ export default function Curriculum() {
               </PrimaryButton>
             )}
             {activeTab === "Academic Ranks" && (
-              <PrimaryButton onClick={openAddRank}>
+              <PrimaryButton className="min-w-[8rem] flex-1 justify-center sm:flex-none" onClick={openAddRank}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -1504,16 +1607,133 @@ export default function Curriculum() {
               </PrimaryButton>
             )}
             {activeTab === "Courses" && (
-              <PrimaryButton onClick={openAddCourse}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-                Add Course
-              </PrimaryButton>
+              <>
+                <GhostButton
+                  className="min-w-[7rem] flex-1 justify-center sm:flex-none"
+                  onClick={() => {
+                    void downloadCourseTemplate().catch((error: unknown) => {
+                      setCourseImportError(error instanceof Error ? error.message : "Unable to download course template.");
+                    });
+                  }}
+                >
+                  <Download size={15} />
+                  Template
+                </GhostButton>
+                <GhostButton className="min-w-[8rem] flex-1 justify-center sm:flex-none" onClick={() => courseImportInput.current?.click()}>
+                  <FileUp size={15} />
+                  Import Excel
+                </GhostButton>
+                <PrimaryButton className="min-w-[8rem] flex-1 justify-center sm:flex-none" onClick={openAddCourse}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  Add Course
+                </PrimaryButton>
+              </>
             )}
           </div>
         }
       />
+
+      <input
+        ref={courseImportInput}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void selectCourseImportFile(file);
+        }}
+      />
+      {courseImportComplete && (
+        <p role="status" className="mb-3 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-[12px] text-green-800">
+          {courseImportComplete}
+        </p>
+      )}
+      {(courseImportRows.length > 0 || courseImportError || courseImportBusy) && (
+        <Card className="mb-4 space-y-4 overflow-hidden">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#1d2c22]">Course Excel Import</h2>
+              <p className="mt-1 text-[12px] text-[#748178]">
+                {courseImportRows.length} course row(s) found. Review validation before creating courses.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={resetCourseImport}
+              disabled={courseImportBusy}
+              aria-label="Close course import preview"
+              className="rounded-lg p-2 text-[#748178] hover:bg-[#f4f7f5] disabled:opacity-50"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <GhostButton
+              onClick={() => {
+                void downloadCourseTemplate().catch((error: unknown) => {
+                  setCourseImportError(error instanceof Error ? error.message : "Unable to download course template.");
+                });
+              }}
+            >
+              <Download size={14} />
+              Download template
+            </GhostButton>
+            {courseImportRows.length > 0 && (
+              <>
+                <Badge tone="green">{validCourseImportCount} valid</Badge>
+                <Badge tone={courseImportRows.length - validCourseImportCount ? "red" : "gray"}>
+                  {courseImportRows.length - validCourseImportCount} invalid
+                </Badge>
+              </>
+            )}
+            {validCourseImportCount > 0 && (
+              <PrimaryButton onClick={() => void importCourses()} disabled={courseImportBusy}>
+                <FileUp size={14} />
+                {courseImportBusy ? "Importing..." : `Import ${validCourseImportCount} course(s)`}
+              </PrimaryButton>
+            )}
+          </div>
+
+          {courseImportError && (
+            <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800">
+              {courseImportError}
+            </p>
+          )}
+
+          {courseImportRows.length > 0 && (
+            <div className="overflow-auto rounded-xl border border-[#e3eae5]">
+              <table className="w-full min-w-[850px] text-left text-[11px]">
+                <thead className="sticky top-0 bg-[#f4f8f5] text-[#5d6c62]">
+                  <tr>
+                    {["Result", "Row", "Code", "Course Title", "Department", "Units", "Validation"].map((header) => (
+                      <th key={header} className="px-3 py-2 font-semibold">{header}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#edf1ee]">
+                  {courseImportPreview.map(({ row, errors }) => (
+                    <tr key={row.rowNumber} className="align-top">
+                      <td className="px-3 py-2">
+                        <Badge tone={errors.length ? "red" : "green"}>{errors.length ? "Invalid" : "Ready"}</Badge>
+                      </td>
+                      <td className="px-3 py-2 text-[#748178]">{row.rowNumber}</td>
+                      <td className="px-3 py-2 font-mono text-[#1d2c22]">{row.code || "—"}</td>
+                      <td className="px-3 py-2 text-[#1d2c22]">{row.title || "—"}</td>
+                      <td className="px-3 py-2 text-[#5d6c62]">{row.department || "General / None"}</td>
+                      <td className="px-3 py-2 text-[#5d6c62]">{row.units || "3"}</td>
+                      <td className="max-w-[280px] px-3 py-2 text-red-700">{errors.join(" ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {saveError && <p role="alert" className="mb-3 text-[12px] text-red-700">{saveError}</p>}
 
@@ -1626,7 +1846,7 @@ export default function Curriculum() {
           style={{ borderColor: "#eef1ef" }}
         >
           <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-            <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+            <div className="min-w-0 max-w-full overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
               <Tabs
                 tabs={categoryTabs}
                 value={activeTab}
@@ -1636,7 +1856,7 @@ export default function Curriculum() {
                 }}
               />
             </div>
-            <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+            <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
               <Tabs tabs={statusTabs} value={tab} onChange={(v) => setTab(v as "All" | "Active" | "Deactivated")} />
             </div>
           </div>
@@ -2383,7 +2603,7 @@ export default function Curriculum() {
         }
       >
         <div className="space-y-4 pt-1">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="col-span-1">
               <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
                 Code <span className="text-red-500">*</span>
@@ -2396,7 +2616,7 @@ export default function Curriculum() {
                 style={{ borderColor: "#e2e8e4", color: "#111c14" }}
               />
             </div>
-            <div className="col-span-2">
+            <div className="col-span-1 sm:col-span-2">
               <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
                 Course Title <span className="text-red-500">*</span>
               </label>
@@ -2410,7 +2630,7 @@ export default function Curriculum() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>Department</label>
               <select

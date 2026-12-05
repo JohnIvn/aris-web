@@ -174,7 +174,7 @@ export default function Announcements() {
                     {p.initials}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="mb-1 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-center gap-2 min-w-0">
                         <p
                           className={`text-[15px] truncate ${isRead ? "font-medium text-[#405145]" : "font-semibold text-[#111c14]"}`}
@@ -196,7 +196,7 @@ export default function Announcements() {
                         type="button"
                         onClick={(e) => toggleRead(p.id, e)}
                         title={isRead ? "Mark as unread" : "Mark as read"}
-                        className="text-[12px] font-medium px-2 py-0.5 rounded-lg border text-[#5a6b5e] hover:text-[#111c14] hover:bg-[#f4f6f5] transition-colors flex items-center gap-1 flex-shrink-0"
+                        className="flex h-11 shrink-0 items-center gap-1 self-start rounded-lg border px-3 text-[12px] font-medium text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14] sm:h-9 sm:self-auto sm:px-2 sm:py-0.5"
                         style={{ borderColor: "#e2e8e4" }}
                       >
                         {isRead ? (
@@ -219,7 +219,7 @@ export default function Announcements() {
                       {p.body}
                     </p>
 
-                    <div className="flex items-center gap-3 mt-3 pt-2 border-t border-[#f4f6f5]">
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#f4f6f5] pt-2.5">
                       <Badge tone={toneForCategory(p.tag)}>{p.tag}</Badge>
                       <Badge tone={isRead ? "gray" : "green"} dot={!isRead}>
                         {isRead ? "Read" : "Unread"}
@@ -233,7 +233,7 @@ export default function Announcements() {
                         </svg>
                         {p.audience}
                       </span>
-                      <span className="text-[12px] ml-auto" style={{ color: "#8fa394" }}>
+                      <span className="ml-auto text-[12px]" style={{ color: "#8fa394" }}>
                         {formatPublishedAt(p.publishedAt)}
                       </span>
                     </div>

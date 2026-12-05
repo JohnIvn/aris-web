@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -218,6 +219,8 @@ const demoAuditLogs: AuditLog[] = [
   },
 ];
 
+const AUDIT_PAGE_SIZE = 10;
+
 export default function Audit() {
   const navigate = useNavigate();
   const { data: rawData, loading, error, reload } = useResource<AuditApiResponse | AuditLog[]>(
@@ -229,6 +232,7 @@ export default function Audit() {
   const [typeFilter, setTypeFilter] = useState<"All" | "AR" | "DTR">("All");
   const [stageFilter, setStageFilter] = useState("All");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
   const [showExportSuccess, setShowExportSuccess] = useState(false);
   const [selected, setSelected] = useState<{
@@ -283,6 +287,12 @@ export default function Audit() {
       return matchesTab && matchesType && matchesStage && matchesSearch;
     });
   }, [logs, tab, typeFilter, stageFilter, normalizedSearch]);
+
+  const pageCount = Math.max(1, Math.ceil(rows.length / AUDIT_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageStart = (currentPage - 1) * AUDIT_PAGE_SIZE;
+  const pageRows = rows.slice(pageStart, pageStart + AUDIT_PAGE_SIZE);
+  const visibleRows = pageRows.map((log, index) => ({ log, index: pageStart + index }));
 
   const count = (r: string) => logs.filter((l) => l.result === r).length;
 
@@ -365,8 +375,11 @@ export default function Audit() {
         title="Audit Logs"
         subtitle="Immutable trail of every AR (Accomplishment Report) & DTR submission, verified across approval stages."
         action={
-          <div className="flex items-center gap-2">
-            <PrimaryButton onClick={() => navigate("/approvals/workflow")}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto xl:flex-wrap">
+            <PrimaryButton
+              className="col-span-2 w-full justify-center whitespace-nowrap sm:col-span-1 xl:w-auto"
+              onClick={() => navigate("/approvals/workflow")}
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <circle cx="6" cy="6" r="3" />
                 <circle cx="18" cy="18" r="3" />
@@ -375,14 +388,14 @@ export default function Audit() {
               </svg>
               Approval Flow
             </PrimaryButton>
-            <GhostButton onClick={reload}>
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={reload}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <path d="M23 4v6h-6M1 20v-6h6" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
               Refresh
             </GhostButton>
-            <GhostButton onClick={() => setShowExportConfirm(true)}>
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => setShowExportConfirm(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-4 h-4">
                 <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
               </svg>
@@ -438,6 +451,8 @@ export default function Audit() {
         title={selected ? `${selected.log.type} Submission Detail · ${selected.log.record.reference}` : "Submission Detail"}
         size="lg"
         align="left"
+        fullScreenMobile
+        portalToBody
         actions={<GhostButton onClick={() => setSelected(null)}>Close</GhostButton>}
       >
         {selected && (
@@ -547,18 +562,20 @@ export default function Audit() {
       </div>
 
       {/* --- TABLE CARD --- */}
-      <Card className="p-0 overflow-x-auto">
-        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "#eef1ef" }}>
-          <div className="flex flex-wrap items-center gap-2">
-            <Tabs tabs={tabs} value={tab} onChange={setTab} />
-            <Tabs tabs={typeTabs} value={typeFilter} onChange={(v) => setTypeFilter(v as "All" | "AR" | "DTR")} />
+      <Card className="min-w-0 overflow-hidden p-0">
+        <div className="flex min-w-0 flex-col gap-3 border-b p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between" style={{ borderColor: "#eef1ef" }}>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Tabs tabs={tabs} value={tab} onChange={(value) => { setTab(value); setPage(1); }} />
+            <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
+              <Tabs tabs={typeTabs} value={typeFilter} onChange={(value) => { setTypeFilter(value as "All" | "AR" | "DTR"); setPage(1); }} />
+            </div>
 
             {/* Approval Stage Selector */}
             <div className="flex items-center gap-1.5 ml-1">
               <span className="text-[11.5px] uppercase font-semibold text-[#8fa394]">Stage:</span>
               <select
                 value={stageFilter}
-                onChange={(e) => setStageFilter(e.target.value)}
+                onChange={(e) => { setStageFilter(e.target.value); setPage(1); }}
                 className="text-[12px] font-medium py-1 px-2.5 rounded-lg border bg-white focus:outline-none"
                 style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
               >
@@ -572,22 +589,9 @@ export default function Audit() {
             </div>
           </div>
 
-          <div className="flex gap-2">
-            <SearchInput placeholder="Search faculty, reference, stage..." value={search} onChange={setSearch} className="w-52 sm:w-64" />
+          <div className="w-full min-w-0 xl:w-auto">
+            <SearchInput placeholder="Search faculty, reference, stage..." value={search} onChange={(value) => { setSearch(value); setPage(1); }} className="w-full xl:w-64" />
           </div>
-        </div>
-
-        {/* Header Grid */}
-        <div
-          className="grid min-w-[980px] grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold"
-          style={{ color: "#b6c3ba", background: "#fafbfa" }}
-        >
-          <span>Actor / Faculty</span>
-          <span>Record Type</span>
-          <span>Event &amp; Approval Stage</span>
-          <span>Details &amp; Reference</span>
-          <span>Time Logged</span>
-          <span className="text-right">Result</span>
         </div>
 
         {loading && (
@@ -606,85 +610,110 @@ export default function Audit() {
           </p>
         )}
 
-        {rows.map((l, i) => (
-          <button
-            key={l.id ?? `${l.actor}-${l.time}-${i}`}
-            type="button"
-            onClick={() => setSelected({ log: l, idx: i })}
-            title="Click to view full course outputs and submission breakdown"
-            className="grid min-w-[980px] w-full text-left grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] items-center px-5 py-3 border-t transition-colors hover:bg-[#fafbfa] cursor-pointer"
-            style={{ borderColor: "#f2f4f2" }}
-          >
-            {/* Actor */}
-            <span className="flex items-center gap-2.5 min-w-0 pr-2">
-              <Avatar
-                initials={l.init}
-                color={l.result === "Rejected" ? "#c0392b" : initialsColor(i)}
-                size={32}
-              />
-              <div className="min-w-0">
-                <span className="text-[13px] font-medium truncate block" style={{ color: "#111c14" }}>
-                  {l.actor}
-                </span>
-                <span className="text-[11.5px] truncate block" style={{ color: "#8fa394" }}>
-                  {l.record.college || "Faculty"}
-                </span>
+        {!loading && !error && rows.length > 0 && (
+          <>
+            <div className="divide-y divide-[#f2f4f2] lg:hidden">
+              {visibleRows.map(({ log, index }) => (
+                <article key={log.id ?? `${log.actor}-${log.time}-${index}`} className="min-w-0 space-y-3 p-3 sm:p-4">
+                  <div className="flex min-w-0 items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar
+                        initials={log.init}
+                        color={log.result === "Rejected" ? "#c0392b" : initialsColor(index)}
+                        size={34}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-medium text-[#111c14]">{log.actor}</p>
+                        <p className="truncate text-[11.5px] text-[#8fa394]">{log.record.college || "Faculty"}</p>
+                      </div>
+                    </div>
+                    <Badge tone={statusTone[log.result] || "gray"} dot>{log.result}</Badge>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-medium text-[#2b6ca3]">
+                      {log.type} · {log.stage || "Submission"}{log.payroll_availability ? " · Payroll Ready" : ""}
+                    </p>
+                    <p className="mt-0.5 break-words text-[12px] text-[#111c14]">{log.target}</p>
+                    <p className="mt-0.5 break-all font-mono text-[11px] text-[#8fa394]">{log.record.reference}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f2f4f2] pt-2">
+                    <span className="text-[11.5px] text-[#8fa394]">{log.time}</span>
+                    <GhostButton onClick={() => setSelected({ log, idx: index })}>
+                      View full details
+                    </GhostButton>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="hidden min-w-0 overflow-x-auto lg:block">
+              <div className="min-w-[980px]">
+                <div
+                  className="grid grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#b6c3ba] bg-[#fafbfa]"
+                >
+                  <span>Actor / Faculty</span>
+                  <span>Record Type</span>
+                  <span>Event &amp; Approval Stage</span>
+                  <span>Details &amp; Reference</span>
+                  <span>Time Logged</span>
+                  <span className="text-right">Result</span>
+                </div>
+                {visibleRows.map(({ log, index }) => (
+                  <button
+                    key={log.id ?? `${log.actor}-${log.time}-${index}`}
+                    type="button"
+                    onClick={() => setSelected({ log, idx: index })}
+                    title="Click to view full course outputs and submission breakdown"
+                    className="grid min-w-[980px] w-full grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] items-center border-t px-5 py-3 text-left transition-colors hover:bg-[#fafbfa]"
+                    style={{ borderColor: "#f2f4f2" }}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5 pr-2">
+                      <Avatar
+                        initials={log.init}
+                        color={log.result === "Rejected" ? "#c0392b" : initialsColor(index)}
+                        size={32}
+                      />
+                      <div className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium text-[#111c14]">{log.actor}</span>
+                        <span className="block truncate text-[11.5px] text-[#8fa394]">{log.record.college || "Faculty"}</span>
+                      </div>
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="rounded px-2 py-0.5 text-[11.5px] font-bold" style={{ background: log.type === "DTR" ? "#eaf4ee" : "#e7f1fa", color: log.type === "DTR" ? BRAND : "#2b6ca3" }}>{log.type}</span>
+                      <span className="truncate text-[11px] text-[#8fa394]">{log.type === "AR" ? `${log.record.tables.length} course(s)` : "Attendance"}</span>
+                    </span>
+                    <span className="min-w-0 pr-2">
+                      <span className="block truncate text-[13px] font-medium text-[#2b6ca3]">{log.stage ? `${log.stage}${log.payroll_availability ? " · Payroll Ready" : ""}` : "—"}</span>
+                      <span className="block truncate text-[11.5px] text-[#8fa394]">{log.action}</span>
+                    </span>
+                    <span className="min-w-0 pr-2">
+                      <span className="block truncate text-[13px] text-[#111c14]">{log.target}</span>
+                      <span className="mt-0.5 block truncate font-mono text-[11.5px] text-[#8fa394]">{log.record.reference}</span>
+                    </span>
+                    <span className="text-[12.5px] text-[#8fa394]">{log.time}</span>
+                    <span className="flex justify-end"><Badge tone={statusTone[log.result] || "gray"} dot>{log.result}</Badge></span>
+                  </button>
+                ))}
               </div>
-            </span>
-
-            {/* Type */}
-            <span className="flex items-center gap-1.5">
-              <span
-                className="text-[11.5px] font-bold px-2 py-0.5 rounded"
-                style={{
-                  background: l.type === "DTR" ? "#eaf4ee" : "#e7f1fa",
-                  color: l.type === "DTR" ? BRAND : "#2b6ca3",
-                }}
-              >
-                {l.type}
-              </span>
-              <span className="text-[11px] text-[#8fa394] truncate">
-                {l.type === "AR" ? `${l.record.tables.length} course(s)` : "Attendance"}
-              </span>
-            </span>
-
-            {/* Event & Stage */}
-            <div className="min-w-0 pr-2">
-              {l.stage && (
-                <span className="text-[13px] font-medium truncate block" style={{ color: "#2b6ca3" }}>
-                  {l.stage} {l.payroll_availability ? "· Payroll Ready" : ""}
-                </span>
-              )}
-              {!l.stage && (
-                <span className="text-[13px] font-medium truncate block" style={{ color: "#8fa394" }}>
-                  —
-                </span>
-              )}
             </div>
+          </>
+        )}
 
-            {/* Details & Reference */}
-            <div className="min-w-0 pr-2">
-              <span className="text-[13px] truncate block" style={{ color: "#111c14" }}>
-                {l.target}
-              </span>
-              <span className="text-[11.5px] font-mono text-[#8fa394] block mt-0.5">
-                {l.record.reference}
-              </span>
+        {!loading && !error && rows.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-[#eef1ef] p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+            <p className="text-center text-[11.5px] text-[#8fa394] sm:text-left">
+              Showing {pageStart + 1}–{Math.min(pageStart + AUDIT_PAGE_SIZE, rows.length)} of {rows.length} records · Page {currentPage} of {pageCount}
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <GhostButton className="w-full justify-center sm:w-auto" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>
+                <ChevronLeft size={14} /> Previous
+              </GhostButton>
+              <GhostButton className="w-full justify-center sm:w-auto" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>
+                Next <ChevronRight size={14} />
+              </GhostButton>
             </div>
-
-            {/* Time */}
-            <span className="text-[12.5px]" style={{ color: "#8fa394" }}>
-              {l.time}
-            </span>
-
-            {/* Result */}
-            <span className="flex justify-end">
-              <Badge tone={statusTone[l.result] || "gray"} dot>
-                {l.result}
-              </Badge>
-            </span>
-          </button>
-        ))}
+          </div>
+        )}
       </Card>
     </div>
   );

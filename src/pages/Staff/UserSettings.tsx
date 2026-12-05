@@ -5,6 +5,7 @@ import { useResource } from "@/hooks/useResource";
 import { saveResource } from "@/services/dataSource";
 import getBaseUrl from "@/utils/GetBaseUrl";
 import PhotoCropModal from "@/components/PhotoCropModal";
+import ChangePasswordModal from "@/components/ChangePasswordModal";
 import ProfileDetailsModal, { ProfileModalData } from "@/components/ProfileDetailsModal";
 import {
   Card,
@@ -114,7 +115,9 @@ export default function UserSettings() {
   }, [storedProfile, user]);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const [selectedPhotoFile, setSelectedPhotoFile] = useState<File | null>(null);
   const [showCropModal, setShowCropModal] = useState(false);
@@ -171,10 +174,6 @@ export default function UserSettings() {
       phone: updatedData.phone?.trim() || null,
       address: updatedData.address?.trim() || null,
     };
-
-    if (updatedData.password?.trim()) {
-      patchPayload.password = updatedData.password.trim();
-    }
 
     const res = await saveResource<UserProfileData>("/users/me/profile", patchPayload, "PATCH");
 
@@ -278,10 +277,16 @@ export default function UserSettings() {
           { label: "Active", value: "Active" },
           { label: "On Leave", value: "On Leave" },
         ]}
+        showPassword={false}
         canEditDepartment={false}
         canEditRoleOrRank={false}
         canEditStatus={false}
         onSave={handleSaveProfile}
+      />
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+        onSuccess={() => setPasswordMessage("Password updated successfully.")}
       />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
@@ -428,20 +433,23 @@ export default function UserSettings() {
           </Card>
 
           <Card>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-2">
               <div>
                 <p className="text-[15px] font-semibold" style={{ color: "#111c14" }}>Password &amp; Security</p>
                 <p className="text-[12px] text-[#8fa394]">Manage authentication credentials and password requirements.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditModalOpen(true)}
-                className="text-[12.5px] font-medium text-[#2d4a36] hover:underline"
+              <GhostButton
+                className="self-start sm:self-auto"
+                onClick={() => {
+                  setPasswordMessage(null);
+                  setChangePasswordOpen(true);
+                }}
               >
                 Change password
-              </button>
+              </GhostButton>
             </div>
-            <div className="flex items-center justify-between py-2 border-t" style={{ borderColor: "#f2f4f2" }}>
+            {passwordMessage && <p role="status" className="mb-2 text-[12px] text-green-700">{passwordMessage}</p>}
+            <div className="flex flex-col gap-2 border-t py-2 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "#f2f4f2" }}>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 <span className="text-[13px] text-[#3d4a41]">Password protection is enabled</span>

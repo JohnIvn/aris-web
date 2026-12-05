@@ -1477,6 +1477,7 @@ export default function Approvals() {
         title={open ? `${open.faculty} · ${open.type}` : "Submission"}
         size="lg"
         align="left"
+        fullScreenMobile
         actions={
           canAct && open ? (
             <div className="w-full space-y-3">

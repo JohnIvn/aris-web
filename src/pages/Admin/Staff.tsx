@@ -343,7 +343,7 @@ function DataTable<T>({
   if (rows.length === 0) {
     return (
       <div
-        className="px-4 py-12 text-center text-[13px]"
+        className="w-full min-w-0 max-w-full px-4 py-12 text-center text-[13px]"
         style={{ color: "#8fa394" }}
       >
         {emptyText}
@@ -354,7 +354,7 @@ function DataTable<T>({
   return (
     <>
       {/* Desktop table */}
-      <div className="hidden overflow-x-auto lg:block">
+      <div className="hidden overflow-x-auto xl:block">
         <table className="w-full border-collapse text-left">
           <thead>
             <tr
@@ -428,7 +428,7 @@ function DataTable<T>({
       </div>
 
       {/* Mobile compact list */}
-      <div className="divide-y lg:hidden" style={{ borderColor: "#f2f4f2" }}>
+      <div className="divide-y xl:hidden" style={{ borderColor: "#f2f4f2" }}>
         {rows.map((row, i) => (
           <div
             key={getKey(row)}
@@ -815,16 +815,16 @@ export default function Staff() {
         title="Staff Management"
         subtitle="Support staff by role — checkers, secretaries, HR, and accounting."
         action={
-          <div className="flex flex-wrap gap-2">
-            <GhostButton onClick={() => void downloadTemplate()}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton className="w-full justify-center sm:w-auto" onClick={() => void downloadTemplate()}>
               <Download size={15} />
               Template
             </GhostButton>
-            <GhostButton onClick={() => importFileInput.current?.click()}>
+            <GhostButton className="w-full justify-center sm:w-auto" onClick={() => importFileInput.current?.click()}>
               <FileUp size={15} />
               Import Excel
             </GhostButton>
-            <PrimaryButton onClick={() => navigate("/staff/new")}>
+            <PrimaryButton className="col-span-2 w-full justify-center sm:w-auto" onClick={() => navigate("/staff/new")}>
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -1043,11 +1043,17 @@ export default function Staff() {
         </p>
       )}
 
-      <StatGrid columns={5} className="mb-4">
+      <StatGrid columns={2} className="mb-4">
         <StatCard label="Total Staff" value={staff.length} />
+
         {(["Checker", "Secretary", "HR", "Accounting"] as const).map((r) => (
           <StatCard
             key={r}
+            className={
+              r === "Accounting"
+                ? "col-span-2 w-[48%] mx-auto"
+                : ""
+            }
             label={
               <span className="flex items-center gap-1.5">
                 <span

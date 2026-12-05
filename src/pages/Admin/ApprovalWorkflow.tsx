@@ -296,15 +296,15 @@ export default function ApprovalWorkflow() {
         title="Approval Flow"
         subtitle="Configure dynamic multi-stage approval pipelines for faculty submissions."
         action={
-          <div className="flex items-center gap-2">
-            <GhostButton onClick={() => setShowResetConfirm(true)}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => setShowResetConfirm(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-4 h-4">
                 <path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M3 3v5h5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               Reset to Default
             </GhostButton>
-            <PrimaryButton onClick={openCreateModal}>
+            <PrimaryButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={openCreateModal}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <line x1="12" y1="5" x2="12" y2="19" />
                 <line x1="5" y1="12" x2="19" y2="12" />
@@ -339,11 +339,10 @@ export default function ApprovalWorkflow() {
 
       {flash && (
         <div
-          className={`mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-[12.5px] font-medium ${
-            flash.type === "success"
-              ? "bg-[#eaf4ee] text-[#2f7043]"
-              : "bg-[#fbecec] text-[#c0392b]"
-          }`}
+          className={`mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-[12.5px] font-medium ${flash.type === "success"
+            ? "bg-[#eaf4ee] text-[#2f7043]"
+            : "bg-[#fbecec] text-[#c0392b]"
+            }`}
         >
           <span>{flash.message}</span>
           <button
@@ -370,42 +369,57 @@ export default function ApprovalWorkflow() {
       </div>
 
       {/* Visual Pipeline Rail */}
-      <Card className="p-4 mb-4 overflow-x-auto">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <p className="text-[12px] font-bold text-[#111c14] uppercase tracking-wider">
+
+      <Card className="p-3 sm:p-4 mb-4 min-w-0">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <p className="text-xs font-bold text-[#111c14] uppercase tracking-wider">
             {activeTab} Approval Pipeline (Active Sequence)
           </p>
-          <span className="text-[11px] text-[#8fa394]">
+
+          <span className="text-[11px] text-[#8fa394] shrink-0">
             {currentStages.filter((s) => s.is_active).length} Active Steps
           </span>
         </div>
 
-        <div className="flex items-center gap-2 min-w-max py-2">
+        {/* Responsive pipeline */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-stretch gap-2">
           {currentStages
             .filter((s) => s.is_active)
             .map((stage, idx, activeArr) => (
-              <div key={stage.id || stage.stage_key} className="flex items-center gap-2">
+              <div
+                key={stage.id || stage.stage_key}
+                className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0 sm:flex-1"
+              >
+                {/* Stage card */}
                 <div
-                  className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl border bg-white shadow-xs"
-                  style={{ borderColor: stage.color || "#3a7d4e" }}
+                  className="flex items-start sm:items-center gap-2.5 p-3 rounded-xl border bg-white shadow-xs w-full min-w-0"
+                  style={{
+                    borderColor: stage.color || "#3a7d4e",
+                  }}
                 >
                   <span
-                    className="w-5 h-5 rounded-full flex items-center justify-center text-white text-[10.5px] font-bold"
-                    style={{ background: stage.color || "#3a7d4e" }}
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10.5px] font-bold shrink-0"
+                    style={{
+                      background: stage.color || "#3a7d4e",
+                    }}
                   >
                     {idx + 1}
                   </span>
-                  <div>
-                    <p className="text-[12.5px] font-bold text-[#111c14] leading-tight">
+
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-[#111c14] leading-tight break-words">
                       {stage.label}
                     </p>
-                    <p className="text-[10px] text-[#8fa394]">
+
+                    <p className="text-[10px] text-[#8fa394] mt-1 break-words">
                       Role: {stage.role_name || stage.label}
                     </p>
                   </div>
+
                   {stage.is_final && (
                     <span
-                      className="ml-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded-md text-[#8a5b14] bg-[#fbf1de]"
+                      className="text-[9px] font-bold px-1.5 py-1 rounded-md text-[#8a5b14] bg-[#fbf1de] shrink-0 whitespace-normal text-center max-w-[90px]"
                       title="Approving at this stage completes verification and authorizes payroll"
                     >
                       Payroll Trigger
@@ -413,45 +427,56 @@ export default function ApprovalWorkflow() {
                   )}
                 </div>
 
+                {/* Connector */}
                 {idx < activeArr.length - 1 && (
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#b6c3ba"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="w-4 h-4 flex-shrink-0"
-                  >
-                    <path d="M5 12h14M12 5l7 7-7 7" />
-                  </svg>
+                  <>
+                    {/* Mobile: downward arrow */}
+                    <div className="flex sm:hidden justify-center text-[#b6c3ba]">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="w-4 h-4"
+                      >
+                        <path d="M12 5v14M5 12l7 7 7-7" />
+                      </svg>
+                    </div>
+
+                    {/* Desktop: right arrow */}
+                    <div className="hidden sm:flex justify-center items-center text-[#b6c3ba] shrink-0">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="w-4 h-4"
+                      >
+                        <path d="M5 12h14M12 5l7 7-7 7" />
+                      </svg>
+                    </div>
+                  </>
                 )}
               </div>
             ))}
 
+          {/* Empty state */}
           {currentStages.filter((s) => s.is_active).length === 0 && (
-            <p className="text-[12px] text-[#8fa394] italic py-2">
-              No active stages in this pipeline. Click &ldquo;Add Stage&rdquo; to define a step.
+            <p className="text-xs text-[#8fa394] italic py-2">
+              No active stages in this pipeline. Click "Add Stage" to define a step.
             </p>
           )}
         </div>
       </Card>
 
-      {/* Stages List */}
-      <Card className="p-0 overflow-hidden">
-        <div
-          className="grid grid-cols-[3.5rem_2fr_1.5fr_1fr_1.5fr_6rem_8rem] items-center px-4 py-2.5 text-[11px] font-semibold text-[#8fa394] uppercase tracking-wider border-b"
-          style={{ background: "#fafbfa", borderColor: "#eef1ef" }}
-        >
-          <span>Order</span>
-          <span>Stage Label</span>
-          <span>Required Staff Role</span>
-          <span>Doc Type</span>
-          <span>Description</span>
-          <span className="text-center">Active</span>
-          <span className="text-right">Actions</span>
-        </div>
 
+      {/* Stages List */}
+
+      <Card className="p-0 overflow-hidden">
         {loading && stages.length === 0 ? (
           <div className="py-12 text-center text-[12.5px] text-[#8fa394]">
             <div
@@ -465,112 +490,248 @@ export default function ApprovalWorkflow() {
             No stages configured for {activeTab}. Click &ldquo;Add Stage&rdquo; above to get started.
           </div>
         ) : (
-          currentStages.map((stage, idx) => (
+          <>
+            {/* DESKTOP HEADER - ORIGINAL UI */}
             <div
-              key={stage.id}
-              className={`grid grid-cols-[3.5rem_2fr_1.5fr_1fr_1.5fr_6rem_8rem] items-center px-4 py-3 border-t text-[12.5px] transition-colors ${
-                stage.is_active ? "hover:bg-[#f8faf9]" : "bg-[#fcfdfc] opacity-65"
-              }`}
-              style={{ borderColor: "#f0f3f1" }}
+              className="hidden xl:grid grid-cols-[3.5rem_2fr_1.5fr_1fr_1.5fr_6rem_8rem] items-center px-4 py-2.5 text-[11px] font-semibold text-[#8fa394] uppercase tracking-wider border-b"
+              style={{ background: "#fafbfa", borderColor: "#eef1ef" }}
             >
-              {/* Order + Move Controls */}
-              <div className="flex items-center gap-1">
-                <span className="w-5 text-[12px] font-bold text-[#5a6b5e] tabular-nums">
-                  #{stage.stage_order}
-                </span>
-                <div className="flex flex-col">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => handleMoveStage(idx, "up")}
-                    className="p-0.5 text-[#8fa394] hover:text-[#111c14] disabled:opacity-20 cursor-pointer disabled:cursor-default"
-                    title="Move earlier in approval sequence"
-                  >
-                    ▲
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === currentStages.length - 1}
-                    onClick={() => handleMoveStage(idx, "down")}
-                    className="p-0.5 text-[#8fa394] hover:text-[#111c14] disabled:opacity-20 cursor-pointer disabled:cursor-default"
-                    title="Move later in approval sequence"
-                  >
-                    ▼
-                  </button>
-                </div>
-              </div>
-
-              {/* Stage Label */}
-              <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                <span
-                  className="w-3.5 h-3.5 rounded-full flex-shrink-0"
-                  style={{ background: stage.color || "#3a7d4e" }}
-                />
-                <div className="min-w-0">
-                  <p className="font-semibold text-[#111c14] truncate">
-                    {stage.label}
-                  </p>
-                  <p className="text-[10px] text-[#8fa394] font-mono">
-                    {stage.stage_key}
-                  </p>
-                </div>
-                {stage.is_final && (
-                  <Badge tone="amber" dot>
-                    Final Stage
-                  </Badge>
-                )}
-              </div>
-
-              {/* Required Staff Role */}
-              <div className="pr-2">
-                <span className="px-2 py-0.5 rounded-lg text-[11.5px] font-medium bg-[#f0f4f1] text-[#2b5937]">
-                  {stage.role_name || stage.label}
-                </span>
-              </div>
-
-              {/* Document Type */}
-              <div>
-                <Badge tone={stage.document_type === "AR" ? "blue" : "green"}>
-                  {stage.document_type}
-                </Badge>
-              </div>
-
-              {/* Description */}
-              <div className="pr-2 truncate text-[#5a6b5e] text-[11.5px]">
-                {stage.description || "—"}
-              </div>
-
-              {/* Active Toggle */}
-              <div className="flex justify-center">
-                <Toggle
-                  on={stage.is_active}
-                  onChange={(val) => handleToggleActive(stage, val)}
-                />
-              </div>
-
-              {/* Actions */}
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openEditModal(stage)}
-                  className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border hover:bg-white text-[#2d3830] transition-colors cursor-pointer"
-                  style={{ borderColor: "#dce3de" }}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStageToDelete(stage)}
-                  className="px-2 py-1 rounded-lg text-[11.5px] font-semibold text-[#c0392b] hover:bg-[#fdf3f2] transition-colors cursor-pointer"
-                  title="Delete stage"
-                >
-                  Delete
-                </button>
-              </div>
+              <span>Order</span>
+              <span>Stage Label</span>
+              <span>Required Staff Role</span>
+              <span>Doc Type</span>
+              <span>Description</span>
+              <span className="text-center">Active</span>
+              <span className="text-right">Actions</span>
             </div>
-          ))
+
+            {currentStages.map((stage, idx) => (
+              <div
+                key={stage.id}
+                className={`border-t ${stage.is_active
+                    ? "hover:bg-[#f8faf9]"
+                    : "bg-[#fcfdfc] opacity-65"
+                  }`}
+                style={{ borderColor: "#f0f3f1" }}
+              >
+                {/* DESKTOP ROW - ORIGINAL UI, UNCHANGED */}
+                <div className="hidden xl:grid grid-cols-[3.5rem_2fr_1.5fr_1fr_1.5fr_6rem_8rem] items-center px-4 py-3 text-[12.5px] transition-colors">
+                  {/* Order + Move Controls */}
+                  <div className="flex items-center gap-1">
+                    <span className="w-5 text-[12px] font-bold text-[#5a6b5e] tabular-nums">
+                      #{stage.stage_order}
+                    </span>
+                    <div className="flex flex-col">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveStage(idx, "up")}
+                        className="p-0.5 text-[#8fa394] hover:text-[#111c14] disabled:opacity-20 cursor-pointer disabled:cursor-default"
+                        title="Move earlier in approval sequence"
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === currentStages.length - 1}
+                        onClick={() => handleMoveStage(idx, "down")}
+                        className="p-0.5 text-[#8fa394] hover:text-[#111c14] disabled:opacity-20 cursor-pointer disabled:cursor-default"
+                        title="Move later in approval sequence"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Stage Label */}
+                  <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full flex-shrink-0"
+                      style={{ background: stage.color || "#3a7d4e" }}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#111c14] truncate">
+                        {stage.label}
+                      </p>
+                      <p className="text-[10px] text-[#8fa394] font-mono">
+                        {stage.stage_key}
+                      </p>
+                    </div>
+                    {stage.is_final && (
+                      <Badge tone="amber" dot>
+                        Final Stage
+                      </Badge>
+                    )}
+                  </div>
+
+                  {/* Required Staff Role */}
+                  <div className="pr-2">
+                    <span className="px-2 py-0.5 rounded-lg text-[11.5px] font-medium bg-[#f0f4f1] text-[#2b5937]">
+                      {stage.role_name || stage.label}
+                    </span>
+                  </div>
+
+                  {/* Document Type */}
+                  <div>
+                    <Badge tone={stage.document_type === "AR" ? "blue" : "green"}>
+                      {stage.document_type}
+                    </Badge>
+                  </div>
+
+                  {/* Description */}
+                  <div className="pr-2 truncate text-[#5a6b5e] text-[11.5px]">
+                    {stage.description || "—"}
+                  </div>
+
+                  {/* Active Toggle */}
+                  <div className="flex justify-center">
+                    <Toggle
+                      on={stage.is_active}
+                      onChange={(val) => handleToggleActive(stage, val)}
+                    />
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(stage)}
+                      className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border hover:bg-white text-[#2d3830] transition-colors cursor-pointer"
+                      style={{ borderColor: "#dce3de" }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStageToDelete(stage)}
+                      className="px-2 py-1 rounded-lg text-[11.5px] font-semibold text-[#c0392b] hover:bg-[#fdf3f2] transition-colors cursor-pointer"
+                      title="Delete stage"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+
+                {/* MOBILE / TABLET UI - ONLY NEW RESPONSIVE LAYOUT */}
+                <div className="xl:hidden p-3 sm:p-4 space-y-3">
+                  {/* Stage title + order */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full flex-shrink-0 mt-1"
+                        style={{ background: stage.color || "#3a7d4e" }}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#111c14] text-sm break-words">
+                          {stage.label}
+                        </p>
+                        <p className="text-[10px] text-[#8fa394] font-mono break-all">
+                          {stage.stage_key}
+                        </p>
+                        {stage.is_final && (
+                          <div className="mt-1">
+                            <Badge tone="amber" dot>
+                              Final Stage
+                            </Badge>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="w-5 text-[12px] font-bold text-[#5a6b5e] tabular-nums">
+                        #{stage.stage_order}
+                      </span>
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveStage(idx, "up")}
+                          className="p-0.5 text-[#8fa394] hover:text-[#111c14] disabled:opacity-20 cursor-pointer disabled:cursor-default"
+                          title="Move earlier in approval sequence"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === currentStages.length - 1}
+                          onClick={() => handleMoveStage(idx, "down")}
+                          className="p-0.5 text-[#8fa394] hover:text-[#111c14] disabled:opacity-20 cursor-pointer disabled:cursor-default"
+                          title="Move later in approval sequence"
+                        >
+                          ▼
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Responsive details */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-[#8fa394] uppercase tracking-wider mb-1">
+                        Required Staff Role
+                      </p>
+                      <span className="inline-block px-2 py-0.5 rounded-lg text-[11.5px] font-medium bg-[#f0f4f1] text-[#2b5937] break-words">
+                        {stage.role_name || stage.label}
+                      </span>
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] text-[#8fa394] uppercase tracking-wider mb-1">
+                        Doc Type
+                      </p>
+                      <Badge tone={stage.document_type === "AR" ? "blue" : "green"}>
+                        {stage.document_type}
+                      </Badge>
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] text-[#8fa394] uppercase tracking-wider mb-1">
+                        Active
+                      </p>
+                      <Toggle
+                        on={stage.is_active}
+                        onChange={(val) => handleToggleActive(stage, val)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Description */}
+                  <div>
+                    <p className="text-[10px] text-[#8fa394] uppercase tracking-wider mb-1">
+                      Description
+                    </p>
+                    <p className="text-[11.5px] text-[#5a6b5e] break-words">
+                      {stage.description || "—"}
+                    </p>
+                  </div>
+
+                  {/* Mobile actions */}
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#f0f3f1]">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(stage)}
+                      className="px-3 py-1.5 rounded-lg text-[11.5px] font-semibold border hover:bg-white text-[#2d3830] transition-colors cursor-pointer"
+                      style={{ borderColor: "#dce3de" }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStageToDelete(stage)}
+                      className="px-3 py-1.5 rounded-lg text-[11.5px] font-semibold text-[#c0392b] hover:bg-[#fdf3f2] transition-colors cursor-pointer"
+                      title="Delete stage"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </>
         )}
       </Card>
+
 
       {/* Deleted Stages (Soft-Deleted) */}
       {showDeleted && (

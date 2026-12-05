@@ -2176,14 +2176,14 @@ export default function ProfessorAllocation() {
   }, [visibleImportRows, currentImportPage]);
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 w-full max-w-full space-y-5">
       <PageTitle
         title="Professor Subject Allocation"
         subtitle="Assign instructors to curriculum sections and manage class schedules."
         action={
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             <GhostButton
-              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              className="w-full justify-center whitespace-nowrap xl:w-auto"
               onClick={() => void exportAllocations()}
               disabled={exportBusy}
             >
@@ -2196,7 +2196,7 @@ export default function ProfessorAllocation() {
               </span>
             </GhostButton>
             <GhostButton
-              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              className="w-full justify-center whitespace-nowrap xl:w-auto"
               onClick={() => void downloadAllocationTemplate()}
             >
               <Download size={15} />
@@ -2204,7 +2204,7 @@ export default function ProfessorAllocation() {
               <span className="hidden sm:inline">Template</span>
             </GhostButton>
             <GhostButton
-              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              className="w-full justify-center whitespace-nowrap xl:w-auto"
               onClick={() => fileInput.current?.click()}
             >
               <FileUp size={15} />
@@ -2212,7 +2212,7 @@ export default function ProfessorAllocation() {
               <span className="hidden sm:inline">Import Excel</span>
             </GhostButton>
             <GhostButton
-              className="w-full justify-center whitespace-nowrap sm:w-auto"
+              className="w-full justify-center whitespace-nowrap xl:w-auto"
               onClick={() => {
                 const term = detectTerm(new Date(), options.allocation_config);
                 setActivePanel("roomSchedule");
@@ -2225,7 +2225,7 @@ export default function ProfessorAllocation() {
               Room Schedule
             </GhostButton>
             <PrimaryButton
-              className="col-span-2 w-full justify-center whitespace-nowrap sm:col-span-1 sm:w-auto"
+              className="col-span-2 w-full justify-center whitespace-nowrap xl:col-span-1 xl:w-auto"
               onClick={showCreateForm}
             >
               <Plus size={16} /> New Allocation
@@ -2372,7 +2372,7 @@ export default function ProfessorAllocation() {
                   ))}
                 </div>
               </div>
-              <div className="space-y-2 lg:hidden">
+              <div className="space-y-2 xl:hidden">
                 {visibleImportRows.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-[#d5e0d8] px-3 py-8 text-center text-[12px] text-[#829087]">
                     {importIssueFilters.length > 0
@@ -2476,7 +2476,7 @@ export default function ProfessorAllocation() {
                   })
                 )}
               </div>
-              <div className="hidden overflow-auto rounded-2xl border border-[#e3eae5] lg:block">
+              <div className="hidden overflow-auto rounded-2xl border border-[#e3eae5] xl:block">
                 <table className="w-full min-w-[760px] text-left text-[11px]">
                   <thead className="sticky top-0 bg-[#f4f8f5] text-[#5d6c62]">
                     <tr>
@@ -3502,7 +3502,7 @@ export default function ProfessorAllocation() {
           </div>
         )}
 
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3 lg:hidden">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3 xl:hidden">
           {loading ? (
             Array.from({ length: 3 }, (_, index) => (
               <CardSkeleton key={index} />
@@ -3529,7 +3529,7 @@ export default function ProfessorAllocation() {
           )}
         </div>
 
-        <div className="hidden overflow-x-auto rounded-2xl border border-[#e3eae5] lg:block">
+        <div className="hidden overflow-x-auto rounded-2xl border border-[#e3eae5] xl:block">
           <table className="w-full min-w-[820px] text-left text-[12px]">
             <thead className="bg-[#f4f8f5] text-[11px] text-[#5d6c62]">
               <tr>

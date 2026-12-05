@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, type ReactNode } from "react";
+import { useEffect, useState, useMemo, useRef, useLayoutEffect, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
   AreaChart,
@@ -199,9 +199,53 @@ function CustomThroughputTooltip({ active, payload, label }: { active?: boolean;
   return null;
 }
 
+function StaffNavButton({
+  item,
+  active,
+  collapsed,
+  onNavigate,
+}: {
+  item: StaffNavItem;
+  active: boolean;
+  collapsed: boolean;
+  onNavigate: (path: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate(item.path)}
+      className={`mb-0.5 flex min-h-11 w-full items-center gap-3 rounded-xl py-2 text-left text-[13px] font-medium transition-all duration-150 cursor-pointer ${collapsed ? "justify-center px-0" : "px-3"}`}
+      style={{
+        background: active ? "#f0f7f2" : "transparent",
+        color: active ? BRAND : "#5a6b5e",
+      }}
+    >
+      <span style={{ opacity: active ? 1 : 0.65 }}>
+        <StaffIcon>{item.icon}</StaffIcon>
+      </span>
+      <div className={`flex items-center justify-between ${collapsed ? "w-auto" : "w-full"}`}>
+        {!collapsed && <span className="flex-1">{item.label}</span>}
+        {active && !collapsed && (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        )}
+      </div>
+    </button>
+  );
+}
+
+function isStaffNavItemActive(item: StaffNavItem, pathname: string) {
+  return pathname === item.path ||
+    (item.path === "/notifications" && pathname === "/announcements") ||
+    (item.path === "/settings/user" && pathname === "/settings");
+}
+
 export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const sidebarNavRef = useRef<HTMLElement>(null);
+  const sidebarScrollTop = useRef(0);
   const { user } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
@@ -260,6 +304,10 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     location.pathname === "/settings/user" ||
     location.pathname === "/announcements";
 
+  useLayoutEffect(() => {
+    if (sidebarNavRef.current) sidebarNavRef.current.scrollTop = sidebarScrollTop.current;
+  }, [location.pathname]);
+
   useEffect(() => {
     if (!allowedPath) navigate("/", { replace: true });
   }, [allowedPath, navigate]);
@@ -277,48 +325,6 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     }) +
     " · " +
     currentTime.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
-  const NavButton = ({ item }: { item: StaffNavItem }) => {
-    const active =
-      location.pathname === item.path ||
-      (item.path === "/notifications" && location.pathname === "/announcements") ||
-      (item.path === "/settings/user" && location.pathname === "/settings");
-    return (
-      <button
-        type="button"
-        onClick={() => navigate(item.path)}
-        className={`mb-0.5 flex w-full items-center gap-3 rounded-xl py-2 text-left text-[13px] font-medium transition-all duration-150 cursor-pointer ${
-          sidebarCollapsed ? "justify-center px-0" : "px-3"
-        }`}
-        style={{
-          background: active ? "#f0f7f2" : "transparent",
-          color: active ? BRAND : "#5a6b5e",
-        }}
-      >
-        <span style={{ opacity: active ? 1 : 0.65 }}>
-          <StaffIcon>{item.icon}</StaffIcon>
-        </span>
-        <div
-          className={`flex items-center justify-between ${
-            sidebarCollapsed ? "w-auto" : "w-full"
-          }`}
-        >
-          {!sidebarCollapsed && <span className="flex-1">{item.label}</span>}
-          {active && !sidebarCollapsed && (
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-3.5 w-3.5"
-            >
-              <path d="M9 18l6-6-6-6" />
-            </svg>
-          )}
-        </div>
-      </button>
-    );
-  };
 
   const filteredNav = staffNavigation.filter((item) =>
     item.label.toLowerCase().includes(searchQuery.trim().toLowerCase())
@@ -385,7 +391,11 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         </div>
 
         {/* Grouped Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3">
+        <nav
+          ref={sidebarNavRef}
+          onScroll={(event) => { sidebarScrollTop.current = event.currentTarget.scrollTop }}
+          className="flex-1 overflow-y-auto px-3"
+        >
           {/* Main */}
           {!sidebarCollapsed && (
             <p
@@ -396,7 +406,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </p>
           )}
           {staffMainNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <StaffNavButton key={item.path} item={item} active={isStaffNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
 
           {/* Management */}
@@ -409,7 +419,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </p>
           )}
           {managementNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <StaffNavButton key={item.path} item={item} active={isStaffNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
 
           {/* Support */}
@@ -422,7 +432,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </p>
           )}
           {staffSupportNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <StaffNavButton key={item.path} item={item} active={isStaffNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
 
           {/* Settings */}
@@ -435,7 +445,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </p>
           )}
           {staffSettingsNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <StaffNavButton key={item.path} item={item} active={isStaffNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
         </nav>
 
@@ -625,7 +635,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
               key={item.path}
               type="button"
               onClick={() => navigate(item.path)}
-              className="flex h-9 flex-shrink-0 items-center gap-2 rounded-lg px-3 text-[12px] font-medium"
+              className="flex h-11 flex-shrink-0 items-center gap-2 rounded-lg px-3 text-[12px] font-medium"
               style={{
                 background:
                   location.pathname === item.path ||
@@ -647,7 +657,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           ))}
         </nav>
 
-        <main className="min-h-0 flex-1 overflow-y-auto pr-1">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
           {location.pathname === "/" && <StaffDashboard />}
           {(location.pathname === "/notifications" ||
             location.pathname === "/announcements") && <StaffNotifications />}

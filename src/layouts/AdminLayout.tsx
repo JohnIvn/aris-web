@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate } from "react-router"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useLayoutEffect } from "react"
 import arisLogo from "@/assets/brand/image.png"
 import { BRAND, BRAND_DARK, hardwareNav, mainNav, managementNav, settingsNav, supportNav, type NavItem } from "@/config/navigation"
 import type { UserAccount } from "@/data/demoAccounts"
@@ -14,10 +14,57 @@ type AdminAnnouncement = {
   tag?: string
 }
 
+function isNavItemActive(item: NavItem, pathname: string) {
+  return pathname === item.path ||
+    (item.path === "/announcements" &&
+      (pathname === "/notifications" ||
+        pathname.startsWith("/announcements") ||
+        pathname.startsWith("/notifications")))
+}
+
+function NavButton({
+  item,
+  active,
+  collapsed,
+  onNavigate,
+}: {
+  item: NavItem;
+  active: boolean;
+  collapsed: boolean;
+  onNavigate: (path: string) => void;
+}) {
+  return (
+    <button
+      onClick={() => onNavigate(item.path)}
+      className={`mb-0.5 flex min-h-11 items-center rounded-xl py-2 text-left text-[13px] font-medium transition-all duration-150 ${collapsed ? "mx-auto w-9 justify-center px-0" : "w-full gap-3 px-3"}`}
+      style={{
+        background: active ? "#f0f7f2" : "transparent",
+        color: active ? BRAND : "#5a6b5e",
+      }}
+    >
+      <span className="flex-shrink-0" style={{ opacity: active ? 1 : 0.65 }}>
+        {item.icon}
+      </span>
+      {!collapsed && (
+        <div className="flex w-full items-center justify-between">
+          <span className="flex-1">{item.label}</span>
+          {active && (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          )}
+        </div>
+      )}
+    </button>
+  )
+}
+
 export default function Root({ onSignOut, user }: { onSignOut: () => void; user: UserAccount }) {
   const location = useLocation()
   const navigate = useNavigate()
   const mainRef = useRef<HTMLElement>(null)
+  const sidebarNavRef = useRef<HTMLElement>(null)
+  const sidebarScrollTop = useRef(0)
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
@@ -79,6 +126,10 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
     mainRef.current?.scrollTo({ top: 0 })
   }, [location.pathname])
 
+  useLayoutEffect(() => {
+    if (sidebarNavRef.current) sidebarNavRef.current.scrollTop = sidebarScrollTop.current
+  }, [location.pathname])
+
   // Close the mobile menu after any navigation
   useEffect(() => {
     setShowMobileMenu(false)
@@ -115,47 +166,6 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
   // and falls back to the first settings item.
   const userSettingsItem =
     settingsNav.find((item) => /user|account|profile/i.test(`${item.label} ${item.path}`)) ?? settingsNav[0]
-
-  const NavButton = ({ item }: { item: NavItem }) => {
-    const active =
-      location.pathname === item.path ||
-      (item.path === "/announcements" &&
-        (location.pathname === "/notifications" ||
-          location.pathname.startsWith("/announcements") ||
-          location.pathname.startsWith("/notifications")))
-    return (
-      <button
-        onClick={() => navigate(item.path)}
-        className={`flex items-center py-2 rounded-xl text-left transition-all duration-150 text-[13px] font-medium mb-0.5 ${sidebarCollapsed ? "mx-auto w-9 justify-center px-0" : "w-full gap-3 px-3"
-          }`}
-        style={{
-          background: active ? "#f0f7f2" : "transparent",
-          color: active ? BRAND : "#5a6b5e",
-        }}
-      >
-        <span className="flex-shrink-0" style={{ opacity: active ? 1 : 0.65 }}>
-          {item.icon}
-        </span>
-
-        {!sidebarCollapsed && (
-          <div className="flex w-full items-center justify-between">
-            <span className="flex-1">{item.label}</span>
-            {active && (
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="w-3.5 h-3.5"
-              >
-                <path d="M9 18l6-6-6-6" />
-              </svg>
-            )}
-          </div>
-        )}
-      </button>
-    )
-  }
 
   return (
     <div
@@ -203,7 +213,11 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
           </button>
         </div>
 
-        <nav className={`flex-1 overflow-y-auto ${sidebarCollapsed ? "px-0" : "px-3"}`}>
+        <nav
+          ref={sidebarNavRef}
+          onScroll={(event) => { sidebarScrollTop.current = event.currentTarget.scrollTop }}
+          className={`flex-1 overflow-y-auto ${sidebarCollapsed ? "px-0" : "px-3"}`}
+        >
           {!sidebarCollapsed && <p
             className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-2 pb-1.5"
             style={{ color: "#b6c3ba" }}
@@ -211,7 +225,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
             Main
           </p>}
           {mainNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
           {!sidebarCollapsed && <p
             className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
@@ -220,7 +234,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
             Management
           </p>}
           {visibleManagementNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
           {!sidebarCollapsed && <p
             className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
@@ -229,7 +243,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
             Hardware
           </p>}
           {hardwareNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
           {!sidebarCollapsed && <p
             className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
@@ -238,7 +252,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
             Support
           </p>}
           {supportNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
           {!sidebarCollapsed && <p
             className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
@@ -247,7 +261,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
             Settings
           </p>}
           {settingsNav.map((item) => (
-            <NavButton key={item.path} item={item} />
+            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
           ))}
         </nav>
 
@@ -525,7 +539,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
           </header>
         )}
 
-        <main ref={mainRef} className="flex-1 overflow-y-auto min-h-0 pr-1">
+        <main ref={mainRef} className="min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto min-h-0 pr-1">
           <Outlet />
         </main>
       </div>

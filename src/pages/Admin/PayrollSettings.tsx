@@ -180,7 +180,7 @@ export default function PayrollSettings() {
   return (
     <div className="pb-6 max-w-6xl">
       {/* Top Breadcrumb and Actions */}
-      <div className="flex items-center justify-between mb-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => navigate("/payroll")}
@@ -194,7 +194,7 @@ export default function PayrollSettings() {
         </button>
 
         {config.updatedAt && (
-          <span className="text-[11.5px]" style={{ color: "#8fa394" }}>
+          <span className="text-right text-[11.5px]" style={{ color: "#8fa394" }}>
             Last updated: {new Date(config.updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
           </span>
         )}
@@ -202,13 +202,13 @@ export default function PayrollSettings() {
 
       <PageTitle
         title="Payroll Computation Settings"
-        subtitle="Manage dynamic hourly rates, faculty academic rank multipliers, and deductions applied automatically when Accounting clears submissions."
+        subtitle="Payroll Rate & Deductions"
         action={
-          <div className="flex items-center gap-2">
-            <GhostButton onClick={handleReset} disabled={saving || loading}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton className="w-full justify-center sm:w-auto" onClick={handleReset} disabled={saving || loading}>
               Reset Defaults
             </GhostButton>
-            <PrimaryButton onClick={handleSave} disabled={saving || loading}>
+            <PrimaryButton className="w-full justify-center sm:w-auto" onClick={handleSave} disabled={saving || loading}>
               {saving ? (
                 <>
                   <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">

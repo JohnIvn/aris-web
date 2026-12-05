@@ -231,7 +231,7 @@ function DataTable<T>({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="px-4 py-12 text-center text-[13px]" style={{ color: "#8fa394" }}>
+      <div className="w-full min-w-0 max-w-full px-4 py-12 text-center text-[13px]" style={{ color: "#8fa394" }}>
         {emptyText}
       </div>
     );
@@ -240,7 +240,7 @@ function DataTable<T>({
   return (
     <>
       {/* Desktop table */}
-      <div className="hidden overflow-x-auto lg:block">
+      <div className="hidden overflow-x-auto xl:block">
         <table className="w-full border-collapse text-left">
           <thead>
             <tr
@@ -303,7 +303,7 @@ function DataTable<T>({
       </div>
 
       {/* Mobile compact list */}
-      <div className="divide-y lg:hidden" style={{ borderColor: "#f2f4f2" }}>
+      <div className="divide-y xl:hidden" style={{ borderColor: "#f2f4f2" }}>
         {rows.map((row, i) => (
           <div
             key={getKey(row)}
@@ -634,16 +634,16 @@ export default function Professors() {
         title="Professor Management"
         subtitle={`${items.length} faculty across ${departments.length || 6} colleges.`}
         action={
-          <div className="flex flex-wrap gap-2">
-            <GhostButton onClick={() => void downloadTemplate()}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => void downloadTemplate()}>
               <Download size={15} />
               Template
             </GhostButton>
-            <GhostButton onClick={() => importFileInput.current?.click()}>
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => importFileInput.current?.click()}>
               <FileUp size={15} />
               Import Excel
             </GhostButton>
-            <PrimaryButton onClick={() => navigate("/professors/new")}>
+            <PrimaryButton className="col-span-2 w-full justify-center whitespace-nowrap xl:col-span-1 xl:w-auto" onClick={() => navigate("/professors/new")}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
               Add Professor
             </PrimaryButton>
@@ -851,7 +851,7 @@ export default function Professors() {
           className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center lg:justify-between lg:p-4"
           style={{ borderColor: "#eef1ef" }}
         >
-          <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+          <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
             <Tabs tabs={tabs} value={tab} onChange={setTab} />
           </div>
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row">

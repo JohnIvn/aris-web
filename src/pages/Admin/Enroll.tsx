@@ -581,12 +581,12 @@ export default function Enroll() {
         title="Biometric Enrollment"
         subtitle="Enroll and map physical fingerprint templates to personnel in the database."
         action={
-          <div className="flex items-center gap-2">
-            <GhostButton onClick={() => { setShowTestModal(true); setTestStatus("idle"); setTestedRecord(null); }}>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => { setShowTestModal(true); setTestStatus("idle"); setTestedRecord(null); }}>
               <ScanLine size={16} />
               <span>Test Scanner</span>
             </GhostButton>
-            <PrimaryButton onClick={() => handleOpenEnroll()}>
+            <PrimaryButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => handleOpenEnroll()}>
               <Plus size={16} />
               <span>Enroll Fingerprint</span>
             </PrimaryButton>
@@ -595,12 +595,13 @@ export default function Enroll() {
       />
 
       {/* Hardware & Metric Stat Cards */}
-      <StatGrid columns={4} className="mb-4">
+      <StatGrid columns={4} className="mb-4 !grid-cols-1 sm:!grid-cols-2 lg:!grid-cols-4">
         <StatCard
           label="Total Enrolled"
           value={biometricsList.length}
           valueColor="#111c14"
           detail="Active biometric profiles"
+          hideDetailOnMobile
           badge={<Badge tone="green" dot>Synced</Badge>}
         />
         <StatCard
@@ -608,6 +609,7 @@ export default function Enroll() {
           value={`${biometricsList.length} / 128`}
           valueColor="#2f7043"
           detail={`${Math.max(0, 128 - biometricsList.length)} hardware slots free`}
+          hideDetailOnMobile
           badge={<Badge tone="blue">Optical Sensor</Badge>}
         />
         <StatCard
@@ -615,6 +617,7 @@ export default function Enroll() {
           value="Online"
           valueColor="#2f7043"
           detail="AS608 UART @ 57600 baud"
+          hideDetailOnMobile
           badge={<Badge tone="green" dot>Active</Badge>}
         />
         <StatCard
@@ -622,6 +625,7 @@ export default function Enroll() {
           value={`Slot #${nextAvailableSlot}`}
           valueColor="#111c14"
           detail="Automatic allocation"
+          hideDetailOnMobile
           badge={<Badge tone="amber">Auto</Badge>}
         />
       </StatGrid>
@@ -629,33 +633,218 @@ export default function Enroll() {
 
 
       {/* Database Records Table Card */}
+
       <Card className="!p-0 overflow-hidden border border-[#e7ece8]">
         {/* Table Filter & Search Header */}
-        <div className="p-4 sm:p-5 border-b border-[#edf0ed] flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="p-3 sm:p-5 border-b border-[#edf0ed] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
             <Tabs
               tabs={["All", "Professors", "Staff"]}
               value={activeTab}
               onChange={(tab) => setActiveTab(tab as typeof activeTab)}
             />
-            <span className="text-[12px] text-[#8fa394]">
-              {filteredBiometrics.length} {filteredBiometrics.length === 1 ? "record" : "records"}
+
+            <span className="text-[12px] text-[#8fa394] whitespace-nowrap">
+              {filteredBiometrics.length}{" "}
+              {filteredBiometrics.length === 1 ? "record" : "records"}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="w-full xl:w-64 xl:shrink-0">
             <SearchInput
               placeholder="Search by name, ID, or slot..."
               value={searchQuery}
               onChange={setSearchQuery}
-              className="w-full md:w-64"
+              className="w-full"
             />
           </div>
         </div>
 
-        {/* Table Content */}
-        <div className="overflow-x-auto">
-          <table className="w-full border-separate border-spacing-0 text-left">
+        {/* Mobile & Tablet Content */}
+        <div className="xl:hidden divide-y divide-[#edf0ed]">
+          {filteredBiometrics.length === 0 ? (
+            <div className="p-6 sm:p-10 text-center">
+              <div className="w-12 h-12 rounded-full bg-[#f1f5f2] flex items-center justify-center text-[#8fa394] mx-auto mb-3">
+                <Fingerprint size={24} />
+              </div>
+
+              <p className="text-[14px] font-semibold text-[#111c14]">
+                No enrolled fingerprints found
+              </p>
+
+              <p className="text-[12px] text-[#8fa394] mt-1 max-w-sm mx-auto">
+                {searchQuery
+                  ? `No enrolled personnel matching "${searchQuery}".`
+                  : "Enroll fingerprints using the button above to register them into the database."}
+              </p>
+
+              <div className="mt-4">
+                <PrimaryButton onClick={() => handleOpenEnroll()}>
+                  <Plus size={15} />
+                  <span>Enroll First Fingerprint</span>
+                </PrimaryButton>
+              </div>
+            </div>
+          ) : (
+            filteredBiometrics.map((record) => {
+              const initials = record.name
+                .split(" ")
+                .map((n) => n[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase();
+
+              const color = getInitialsColor(record.name);
+
+              return (
+                <div key={record.id} className="p-3 sm:p-4">
+                  {/* Personnel Name & Avatar */}
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Avatar initials={initials} color={color} size={40} />
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[13px] font-bold text-[#111c14] break-words">
+                        {record.name}
+                      </p>
+
+                      <p className="text-[11.5px] text-[#8fa394] break-all mt-0.5">
+                        {record.email}
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Badge tone="green" dot>
+                          Enrolled
+                        </Badge>
+
+                        <span className="text-[11px] text-[#6b7d70]">
+                          {record.user_type === "staff" ? "Staff" : "Professor"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Personnel Details */}
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-3 mt-4">
+                    {/* Employee ID */}
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8fa394]">
+                        Employee ID
+                      </p>
+
+                      <p className="text-[12px] font-mono font-semibold text-[#3d4a41] break-words mt-1">
+                        {record.employee_id || "—"}
+                      </p>
+                    </div>
+
+                    {/* Fingerprint Slot */}
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8fa394]">
+                        Hardware Slot
+                      </p>
+
+                      <p className="text-[12px] font-mono font-bold text-[#2f7043] mt-1">
+                        #{record.biometrics_id}
+                      </p>
+                    </div>
+
+                    {/* Role & Department */}
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8fa394]">
+                        Role / Department
+                      </p>
+
+                      <p className="text-[12px] text-[#2d3b31] break-words mt-1">
+                        {record.position || record.user_type}
+                      </p>
+
+                      <p className="text-[11px] text-[#8fa394] break-words">
+                        {record.department}
+                      </p>
+                    </div>
+
+                    {/* Enrolled Date */}
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8fa394]">
+                        Enrolled Date
+                      </p>
+
+                      <p className="text-[12px] text-[#6b7d70] mt-1">
+                        {record.created_at
+                          ? new Date(record.created_at).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })
+                          : "Recently"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Biometric Hash */}
+                  <div className="mt-3 min-w-0">
+                    <p className="text-[10px] uppercase tracking-wider text-[#8fa394] mb-1">
+                      Biometric Hash
+                    </p>
+
+                    <span className="font-mono text-[11px] text-[#6b7d70] bg-[#f7f9f7] px-2 py-1.5 rounded border border-[#e5ebe7] break-all block">
+                      {record.biometrics_fingerprint || "SHA-256 Validated"}
+                    </span>
+                  </div>
+
+                  {/* Status */}
+                  <div className="mt-3">
+                    <Badge tone="green" dot>
+                      Enrolled
+                    </Badge>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-end gap-2 mt-4 pt-3 border-t border-[#edf0ed]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTestModal(true);
+                        setTestedRecord(record);
+                        setTestStatus("matched");
+                      }}
+                      className="p-2.5 rounded-lg text-[#5a6b5e] bg-[#f7f9f7] hover:bg-[#eaf4ee] hover:text-[#2f7043] transition-colors"
+                      title="Verify Fingerprint"
+                    >
+                      <ScanLine size={17} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleOpenEnroll({
+                          id: record.professor_id || record.staff_id || record.employee_id,
+                          role: record.user_type === "staff" ? "staff" : "professor",
+                        });
+                      }}
+                      className="p-2.5 rounded-lg text-[#5a6b5e] bg-[#f7f9f7] hover:bg-[#f0f4f1] hover:text-[#3d4a41] transition-colors"
+                      title="Re-enroll or Edit Slot"
+                    >
+                      <RefreshCw size={16} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(record)}
+                      className="p-2.5 rounded-lg text-[#c0392b] bg-[#fdf5f5] hover:bg-[#fbecec] transition-colors"
+                      title="Delete Biometric"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table Content */}
+        <div className="hidden xl:block overflow-x-auto">
+          <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-left">
             <thead>
               <tr className="bg-[#f8faf8] text-[10px] font-semibold uppercase tracking-wider text-[#7a8c80]">
                 <th className="px-5 py-3 border-b border-[#edf0ed]">Personnel</th>
@@ -668,6 +857,7 @@ export default function Enroll() {
                 <th className="px-5 py-3 border-b border-[#edf0ed] text-right">Actions</th>
               </tr>
             </thead>
+
             <tbody>
               {filteredBiometrics.length === 0 ? (
                 <tr>
@@ -676,12 +866,17 @@ export default function Enroll() {
                       <div className="w-12 h-12 rounded-full bg-[#f1f5f2] flex items-center justify-center text-[#8fa394] mb-3">
                         <Fingerprint size={24} />
                       </div>
-                      <p className="text-[14px] font-semibold text-[#111c14]">No enrolled fingerprints found</p>
+
+                      <p className="text-[14px] font-semibold text-[#111c14]">
+                        No enrolled fingerprints found
+                      </p>
+
                       <p className="text-[12px] text-[#8fa394] mt-1 max-w-sm">
                         {searchQuery
                           ? `No enrolled personnel matching "${searchQuery}".`
                           : "Enroll fingerprints using the button above to register them into the database."}
                       </p>
+
                       <div className="mt-4">
                         <PrimaryButton onClick={() => handleOpenEnroll()}>
                           <Plus size={15} />
@@ -699,17 +894,27 @@ export default function Enroll() {
                     .join("")
                     .slice(0, 2)
                     .toUpperCase();
+
                   const color = getInitialsColor(record.name);
 
                   return (
-                    <tr key={record.id} className="hover:bg-[#fbfcfb] transition-colors border-b border-[#edf0ed]">
+                    <tr
+                      key={record.id}
+                      className="hover:bg-[#fbfcfb] transition-colors border-b border-[#edf0ed]"
+                    >
                       {/* Personnel Name & Avatar */}
                       <td className="px-5 py-3.5 border-b border-[#edf0ed]">
                         <div className="flex items-center gap-3">
                           <Avatar initials={initials} color={color} size={36} />
+
                           <div className="min-w-0">
-                            <p className="text-[13px] font-bold text-[#111c14] truncate">{record.name}</p>
-                            <p className="text-[11.5px] text-[#8fa394] truncate">{record.email}</p>
+                            <p className="text-[13px] font-bold text-[#111c14] truncate">
+                              {record.name}
+                            </p>
+
+                            <p className="text-[11.5px] text-[#8fa394] truncate">
+                              {record.email}
+                            </p>
                           </div>
                         </div>
                       </td>
@@ -724,8 +929,13 @@ export default function Enroll() {
                       {/* Role & Dept */}
                       <td className="px-4 py-3.5 border-b border-[#edf0ed]">
                         <div className="flex flex-col gap-0.5">
-                          <span className="text-[12px] font-medium text-[#2d3b31]">{record.position || record.user_type}</span>
-                          <span className="text-[11px] text-[#8fa394]">{record.department}</span>
+                          <span className="text-[12px] font-medium text-[#2d3b31]">
+                            {record.position || record.user_type}
+                          </span>
+
+                          <span className="text-[11px] text-[#8fa394]">
+                            {record.department}
+                          </span>
                         </div>
                       </td>
 
@@ -733,7 +943,10 @@ export default function Enroll() {
                       <td className="px-4 py-3.5 border-b border-[#edf0ed]">
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#eaf4ee] text-[#2f7043] border border-[#cbe4d3]">
                           <Fingerprint size={14} className="shrink-0" />
-                          <span className="text-[12px] font-bold font-mono">Slot #{record.biometrics_id}</span>
+
+                          <span className="text-[12px] font-bold font-mono">
+                            Slot #{record.biometrics_id}
+                          </span>
                         </div>
                       </td>
 
@@ -748,10 +961,10 @@ export default function Enroll() {
                       <td className="px-4 py-3.5 border-b border-[#edf0ed] text-[12px] text-[#6b7d70]">
                         {record.created_at
                           ? new Date(record.created_at).toLocaleDateString("en-US", {
-                              month: "short",
-                              day: "numeric",
-                              year: "numeric",
-                            })
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })
                           : "Recently"}
                       </td>
 
@@ -811,6 +1024,7 @@ export default function Enroll() {
         </div>
       </Card>
 
+
       {/* ========================================================================= */}
       {/* ENROLLMENT WIZARD MODAL                                                   */}
       {/* ========================================================================= */}
@@ -824,11 +1038,10 @@ export default function Enroll() {
         <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
           {modalFeedback && (
             <div
-              className={`p-3 rounded-xl text-[12.5px] flex items-center gap-2 ${
-                modalFeedback.type === "error"
+              className={`p-3 rounded-xl text-[12.5px] flex items-center gap-2 ${modalFeedback.type === "error"
                   ? "bg-red-50 text-red-700 border border-red-200"
                   : "bg-emerald-50 text-emerald-800 border border-emerald-200"
-              }`}
+                }`}
             >
               {modalFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
               <span>{modalFeedback.message}</span>
@@ -847,11 +1060,10 @@ export default function Enroll() {
                   setEnrollRole("professor");
                   setSelectedPersonnelId("");
                 }}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${
-                  enrollRole === "professor"
+                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${enrollRole === "professor"
                     ? "border-[#3a7d4e] bg-[#f0f7f2] text-[#2f7043]"
                     : "border-[#e0e7e2] bg-white text-[#5a6b5e] hover:bg-[#f7faf8]"
-                }`}
+                  }`}
               >
                 <Users size={16} />
                 <span>Professor</span>
@@ -862,11 +1074,10 @@ export default function Enroll() {
                   setEnrollRole("staff");
                   setSelectedPersonnelId("");
                 }}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${
-                  enrollRole === "staff"
+                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${enrollRole === "staff"
                     ? "border-[#3a7d4e] bg-[#f0f7f2] text-[#2f7043]"
                     : "border-[#e0e7e2] bg-white text-[#5a6b5e] hover:bg-[#f7faf8]"
-                }`}
+                  }`}
               >
                 <UserCheck size={16} />
                 <span>Staff</span>
@@ -901,9 +1112,8 @@ export default function Enroll() {
                       key={person.id}
                       type="button"
                       onClick={() => setSelectedPersonnelId(person.id)}
-                      className={`w-full p-2.5 text-left flex items-center justify-between transition-colors ${
-                        isSelected ? "bg-[#eaf4ee]" : "hover:bg-[#f8faf8]"
-                      }`}
+                      className={`w-full p-2.5 text-left flex items-center justify-between transition-colors ${isSelected ? "bg-[#eaf4ee]" : "hover:bg-[#f8faf8]"
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Avatar
@@ -985,14 +1195,12 @@ export default function Enroll() {
                 {usbConnected ? "Hardware Fingerprint Capture (Live Sensor)" : "Fingerprint Capture Simulation"}
               </span>
               <span
-                className={`text-[11px] font-semibold flex items-center gap-1.5 ${
-                  usbConnected ? "text-[#2f7043]" : "text-[#718276]"
-                }`}
+                className={`text-[11px] font-semibold flex items-center gap-1.5 ${usbConnected ? "text-[#2f7043]" : "text-[#718276]"
+                  }`}
               >
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    usbConnected ? "bg-emerald-500 animate-pulse" : "bg-gray-400"
-                  }`}
+                  className={`w-2 h-2 rounded-full ${usbConnected ? "bg-emerald-500 animate-pulse" : "bg-gray-400"
+                    }`}
                 />
                 {usbConnected
                   ? `Live AS608 (${connectedDevice?.deviceId || "Connected"})`
@@ -1022,11 +1230,10 @@ export default function Enroll() {
                   </span>
                   <div className="flex items-center gap-2">
                     <span
-                      className={`text-[10.5px] font-medium px-2 py-0.5 rounded-full ${
-                        isTokenConfigured
+                      className={`text-[10.5px] font-medium px-2 py-0.5 rounded-full ${isTokenConfigured
                           ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                           : "bg-amber-50 text-amber-700 border border-amber-200"
-                      }`}
+                        }`}
                     >
                       {isTokenConfigured ? "Configured" : "Token Required"}
                     </span>
@@ -1077,13 +1284,12 @@ export default function Enroll() {
 
             <div className="flex flex-col items-center justify-center py-4 text-center">
               <div
-                className={`w-20 h-20 rounded-full flex items-center justify-center relative transition-all duration-300 ${
-                  scanStep === "scanning_1" || scanStep === "scanning_2"
+                className={`w-20 h-20 rounded-full flex items-center justify-center relative transition-all duration-300 ${scanStep === "scanning_1" || scanStep === "scanning_2"
                     ? "bg-[#d8eedf] text-[#2f7043] scale-110 shadow-lg shadow-emerald-200"
                     : scanStep === "matched"
-                    ? "bg-[#e2f3e8] text-[#2f7043]"
-                    : "bg-[#eaf0ec] text-[#6b7d70]"
-                }`}
+                      ? "bg-[#e2f3e8] text-[#2f7043]"
+                      : "bg-[#eaf0ec] text-[#6b7d70]"
+                  }`}
               >
                 <Fingerprint size={42} strokeWidth={1.7} />
                 {(scanStep === "scanning_1" || scanStep === "scanning_2") && (
@@ -1162,8 +1368,8 @@ export default function Enroll() {
                     {isEnrolling
                       ? "Sensor Active..."
                       : usbConnected
-                      ? "Start Hardware Sensor Scan"
-                      : "Trigger Simulation Scan"}
+                        ? "Start Hardware Sensor Scan"
+                        : "Trigger Simulation Scan"}
                   </button>
                 )}
                 {isEnrolling && (
@@ -1230,15 +1436,14 @@ export default function Enroll() {
           </p>
 
           <div
-            className={`mx-auto w-24 h-24 rounded-full flex items-center justify-center relative transition-all duration-300 ${
-              testStatus === "scanning"
+            className={`mx-auto w-24 h-24 rounded-full flex items-center justify-center relative transition-all duration-300 ${testStatus === "scanning"
                 ? "bg-[#d8eedf] text-[#2f7043] scale-105 shadow-md shadow-emerald-100"
                 : testStatus === "matched"
-                ? "bg-[#eaf4ee] text-[#2f7043]"
-                : testStatus === "unrecognized"
-                ? "bg-red-50 text-red-600"
-                : "bg-[#f1f5f2] text-[#8fa394]"
-            }`}
+                  ? "bg-[#eaf4ee] text-[#2f7043]"
+                  : testStatus === "unrecognized"
+                    ? "bg-red-50 text-red-600"
+                    : "bg-[#f1f5f2] text-[#8fa394]"
+              }`}
           >
             <Fingerprint size={48} strokeWidth={1.6} />
             {testStatus === "scanning" && (
