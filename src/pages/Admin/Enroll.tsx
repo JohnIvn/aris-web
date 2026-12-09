@@ -83,69 +83,6 @@ type SlotSummary = {
   nextAvailableSlot: number;
 };
 
-const initialDemoEnrolled: EnrolledBiometric[] = [
-  {
-    id: "bio-001",
-    biometrics_id: "0",
-    biometrics_fingerprint: "fp_template_sha256_88a91",
-    user_type: "professor",
-    employee_id: "PROF-2024-001",
-    name: "Dr. Maria Santos",
-    email: "m.santos@aris.edu.ph",
-    department: "Engineering",
-    position: "Professor",
-    created_at: "2026-09-01T08:30:00Z",
-  },
-  {
-    id: "bio-002",
-    biometrics_id: "1",
-    biometrics_fingerprint: "fp_template_sha256_f92b4",
-    user_type: "professor",
-    employee_id: "PROF-2024-002",
-    name: "Prof. Lito Cruz",
-    email: "l.cruz@aris.edu.ph",
-    department: "Computer Science",
-    position: "Associate Prof.",
-    created_at: "2026-09-02T09:15:00Z",
-  },
-  {
-    id: "bio-003",
-    biometrics_id: "2",
-    biometrics_fingerprint: "fp_template_sha256_d11a7",
-    user_type: "staff",
-    employee_id: "CHK-0142",
-    name: "James Reyes",
-    email: "j.reyes@aris.edu.ph",
-    department: "Attendance Office",
-    position: "Checker",
-    created_at: "2026-09-05T10:00:00Z",
-  },
-  {
-    id: "bio-004",
-    biometrics_id: "3",
-    biometrics_fingerprint: "fp_template_sha256_77c4e",
-    user_type: "professor",
-    employee_id: "PROF-2024-003",
-    name: "Dr. Elena Reyes",
-    email: "e.reyes@aris.edu.ph",
-    department: "Business Administration",
-    position: "Professor",
-    created_at: "2026-09-10T11:20:00Z",
-  },
-  {
-    id: "bio-005",
-    biometrics_id: "4",
-    biometrics_fingerprint: "fp_template_sha256_44b2c",
-    user_type: "staff",
-    employee_id: "CHK-0143",
-    name: "Marco Dela Cruz",
-    email: "m.delacruz@aris.edu.ph",
-    department: "Attendance Office",
-    position: "Checker",
-    created_at: "2026-09-12T14:45:00Z",
-  },
-];
-
 function getInitialsColor(name: string) {
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
@@ -158,19 +95,19 @@ export default function Enroll() {
   const {
     data: fetchedBiometrics,
     reload: reloadBiometrics,
-  } = useResource<EnrolledBiometric[]>("/biometrics", initialDemoEnrolled);
+  } = useResource<EnrolledBiometric[]>("/biometrics", []);
 
   const { data: rawProfessors } = useResource<ProfessorRecord[]>("/professors", []);
   const { data: rawStaff } = useResource<StaffRecord[]>("/staff", []);
   const { data: slotSummary, reload: reloadSlots } = useResource<SlotSummary>("/biometrics/slots", {
     totalCapacity: 128,
-    occupiedCount: initialDemoEnrolled.length,
-    availableCount: 128 - initialDemoEnrolled.length,
-    occupiedSlots: [0, 1, 2, 3, 4],
-    nextAvailableSlot: 5,
+    occupiedCount: 0,
+    availableCount: 128,
+    occupiedSlots: [],
+    nextAvailableSlot: 0,
   });
 
-  const [biometricsList, setBiometricsList] = useState<EnrolledBiometric[]>(initialDemoEnrolled);
+  const [biometricsList, setBiometricsList] = useState<EnrolledBiometric[]>([]);
 
   const {
     usbState,
@@ -186,7 +123,7 @@ export default function Enroll() {
   const usbConnected = usbState === "connected";
 
   useEffect(() => {
-    if (Array.isArray(fetchedBiometrics) && fetchedBiometrics.length > 0) {
+    if (Array.isArray(fetchedBiometrics)) {
       setBiometricsList(fetchedBiometrics);
     }
   }, [fetchedBiometrics]);

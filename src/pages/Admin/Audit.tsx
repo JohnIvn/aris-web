@@ -36,14 +36,13 @@ import {
   type StatusKind,
 } from "@/components/ui";
 
-export type ApprovalStage = {
-  id: string;
-  stage_key: string;
-  label: string;
-  stage_order: number;
-  is_active: boolean;
-  report_count?: number;
-};
+import {
+  buildStageChartData,
+  resolveCurrentApprovalFlow,
+  type PipelineStage,
+} from "./auditPipeline";
+
+export type ApprovalStage = PipelineStage;
 
 // Audit trail scoped to AR (Accomplishment Report) / DTR (Daily Time Record) submissions.
 export type AuditLog = {
@@ -56,6 +55,8 @@ export type AuditLog = {
   time: string;
   result: StatusKind;
   stage?: string;
+  stage_role?: string;
+  stage_key?: string;
   stage_order?: number;
   payroll_availability?: boolean;
   payroll_received?: boolean;
@@ -91,22 +92,30 @@ type CustomTooltipProps = {
   label?: string | number;
 };
 
-function CustomBarTooltip({ active, payload, label }: CustomTooltipProps) {
+function CustomBarTooltip({
+  active,
+  payload,
+  typeFilter = "All",
+}: CustomTooltipProps & { typeFilter?: "All" | "AR" | "DTR" }) {
   if (active && payload && payload.length) {
-    const data = payload[0].payload as { name?: string; ar?: number; dtr?: number };
+    const data = payload[0].payload as { name?: string; code?: string; ar?: number; dtr?: number };
     return (
       <div className="bg-white rounded-xl shadow-lg border border-[#e2e8e4] p-3 text-[12px] space-y-1">
         <p className="font-bold text-[#111c14] border-b border-[#eef1ef] pb-1">
-          {data.name} ({label})
+          {data.name} {data.code ? `(${data.code})` : ""}
         </p>
-        <p className="text-[#2f7043] flex items-center justify-between gap-4">
-          <span>Accomplishment Reports:</span>
-          <span className="font-semibold">{data.ar}</span>
-        </p>
-        <p className="text-[#2b6ca3] flex items-center justify-between gap-4">
-          <span>DTR Records:</span>
-          <span className="font-semibold">{data.dtr}</span>
-        </p>
+        {typeFilter !== "DTR" && (
+          <p className="text-[#2f7043] flex items-center justify-between gap-4">
+            <span>Accomplishment Reports:</span>
+            <span className="font-semibold">{data.ar ?? 0}</span>
+          </p>
+        )}
+        {typeFilter !== "AR" && (
+          <p className="text-[#2b6ca3] flex items-center justify-between gap-4">
+            <span>DTR Records:</span>
+            <span className="font-semibold">{data.dtr ?? 0}</span>
+          </p>
+        )}
       </div>
     );
   }
@@ -227,6 +236,10 @@ export default function Audit() {
     "/audit",
     demoAuditLogs,
   );
+  const { data: rawFlowStages, reload: reloadStages } = useResource<ApprovalStage[]>(
+    "/approvals/stages",
+    [],
+  );
 
   const [tab, setTab] = useState("All");
   const [typeFilter, setTypeFilter] = useState<"All" | "AR" | "DTR">("All");
@@ -250,16 +263,10 @@ export default function Audit() {
   }, [rawData]);
 
   const stages: ApprovalStage[] = useMemo(() => {
-    if (rawData && !Array.isArray(rawData) && Array.isArray((rawData as AuditApiResponse).stages)) {
-      return (rawData as AuditApiResponse).stages || [];
-    }
-    return [
-      { id: "1", stage_key: "AR-AP-STG-1", label: "Pending", stage_order: 1, is_active: true },
-      { id: "2", stage_key: "AR-AP-STG-2", label: "Department", stage_order: 2, is_active: true },
-      { id: "3", stage_key: "AR-AP-STG-3", label: "HR", stage_order: 3, is_active: true },
-      { id: "4", stage_key: "AR-AP-STG-4", label: "Accounting", stage_order: 4, is_active: true },
-    ];
-  }, [rawData]);
+    const auditStages =
+      rawData && !Array.isArray(rawData) ? (rawData as AuditApiResponse).stages : undefined;
+    return resolveCurrentApprovalFlow(rawFlowStages, auditStages);
+  }, [rawFlowStages, rawData]);
 
   const tabs = [
     "All",
@@ -305,21 +312,8 @@ export default function Audit() {
 
   // --- CHART 1: Pipeline across Stages ---
   const stageChartData = useMemo(() => {
-    return stages.map((stg) => {
-      const arCount = logs.filter(
-        (l) => l.type === "AR" && l.stage && l.stage.toLowerCase() === stg.label.toLowerCase(),
-      ).length;
-      const dtrCount = logs.filter(
-        (l) => l.type === "DTR" && (stg.stage_order === 3 || stg.label === "HR"),
-      ).length;
-      return {
-        name: stg.label,
-        code: `Stage ${stg.stage_order}`,
-        ar: arCount || stg.report_count || 0,
-        dtr: stg.stage_order === 3 ? (dtrCount || 6) : 0,
-      };
-    });
-  }, [stages, logs]);
+    return buildStageChartData(stages, logs, typeFilter);
+  }, [stages, logs, typeFilter]);
 
   // --- CHART 2: Outcomes Distribution ---
   const outcomePalette: Record<string, string> = {
@@ -388,7 +382,7 @@ export default function Audit() {
               </svg>
               Approval Flow
             </PrimaryButton>
-            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={reload}>
+            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => { reload(); reloadStages(); }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <path d="M23 4v6h-6M1 20v-6h6" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
@@ -484,22 +478,32 @@ export default function Audit() {
               <p className="text-[12px] text-[#8fa394]">Volume verified across official approval stages</p>
             </div>
             <div className="flex items-center gap-3 text-[11px] font-medium">
-              <span className="flex items-center gap-1.5 text-[#3d4a41]">
-                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: BRAND }} /> AR Reports
-              </span>
-              <span className="flex items-center gap-1.5 text-[#3d4a41]">
-                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: "#3f8ecc" }} /> DTR Attendance
-              </span>
+              {typeFilter !== "DTR" && (
+                <span className="flex items-center gap-1.5 text-[#3d4a41]">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: BRAND }} /> AR Reports
+                </span>
+              )}
+              {typeFilter !== "AR" && (
+                <span className="flex items-center gap-1.5 text-[#3d4a41]">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: "#3f8ecc" }} /> DTR Attendance
+                </span>
+              )}
             </div>
           </div>
           <div className="flex-1 w-full min-h-[200px] mt-2">
             <ResponsiveContainer width="100%" height={210}>
               <BarChart data={stageChartData} margin={{ top: 10, right: 10, left: -24, bottom: 0 }}>
-                <XAxis dataKey="code" tick={{ fill: "#8fa394", fontSize: 11 }} axisLine={{ stroke: "#eef1ef" }} tickLine={false} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fill: "#8fa394", fontSize: 11 }}
+                  tickFormatter={(value: string) => (value.length > 14 ? `${value.slice(0, 13)}…` : value)}
+                  axisLine={{ stroke: "#eef1ef" }}
+                  tickLine={false}
+                />
                 <YAxis allowDecimals={false} tick={{ fill: "#8fa394", fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip content={<CustomBarTooltip />} />
-                <Bar dataKey="ar" fill={BRAND} radius={[5, 5, 0, 0]} maxBarSize={24} />
-                <Bar dataKey="dtr" fill="#3f8ecc" radius={[5, 5, 0, 0]} maxBarSize={24} />
+                <Tooltip content={<CustomBarTooltip typeFilter={typeFilter} />} />
+                {typeFilter !== "DTR" && <Bar dataKey="ar" fill={BRAND} radius={[5, 5, 0, 0]} maxBarSize={24} />}
+                {typeFilter !== "AR" && <Bar dataKey="dtr" fill="#3f8ecc" radius={[5, 5, 0, 0]} maxBarSize={24} />}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -580,9 +584,9 @@ export default function Audit() {
                 style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
               >
                 <option value="All">All Stages</option>
-                {stages.map((stg) => (
-                  <option key={stg.id || stg.stage_key} value={stg.label}>
-                    Stage {stg.stage_order}: {stg.label} {stg.report_count ? `(${stg.report_count})` : ""}
+                {stageChartData.map((stg) => (
+                  <option key={stg.name} value={stg.name}>
+                    {stg.code}: {stg.name} ({stg.ar + stg.dtr})
                   </option>
                 ))}
               </select>
