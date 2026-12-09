@@ -7,7 +7,6 @@ import {
   Search,
   UserCheck,
   Trash2,
-  ScanLine,
   Plus,
   Users,
   Info,
@@ -92,20 +91,25 @@ function getInitialsColor(name: string) {
 }
 
 export default function Enroll() {
-  const {
-    data: fetchedBiometrics,
-    reload: reloadBiometrics,
-  } = useResource<EnrolledBiometric[]>("/biometrics", []);
+  const { data: fetchedBiometrics, reload: reloadBiometrics } = useResource<
+    EnrolledBiometric[]
+  >("/biometrics", []);
 
-  const { data: rawProfessors } = useResource<ProfessorRecord[]>("/professors", []);
+  const { data: rawProfessors } = useResource<ProfessorRecord[]>(
+    "/professors",
+    [],
+  );
   const { data: rawStaff } = useResource<StaffRecord[]>("/staff", []);
-  const { data: slotSummary, reload: reloadSlots } = useResource<SlotSummary>("/biometrics/slots", {
-    totalCapacity: 128,
-    occupiedCount: 0,
-    availableCount: 128,
-    occupiedSlots: [],
-    nextAvailableSlot: 0,
-  });
+  const { data: slotSummary, reload: reloadSlots } = useResource<SlotSummary>(
+    "/biometrics/slots",
+    {
+      totalCapacity: 128,
+      occupiedCount: 0,
+      availableCount: 128,
+      occupiedSlots: [],
+      nextAvailableSlot: 0,
+    },
+  );
 
   const [biometricsList, setBiometricsList] = useState<EnrolledBiometric[]>([]);
 
@@ -129,12 +133,16 @@ export default function Enroll() {
   }, [fetchedBiometrics]);
 
   // Search & Filter state
-  const [activeTab, setActiveTab] = useState<"All" | "Professors" | "Staff">("All");
+  const [activeTab, setActiveTab] = useState<"All" | "Professors" | "Staff">(
+    "All",
+  );
   const [searchQuery, setSearchQuery] = useState("");
 
   // Enrollment Modal state
   const [showEnrollModal, setShowEnrollModal] = useState(false);
-  const [enrollRole, setEnrollRole] = useState<"professor" | "staff">("professor");
+  const [enrollRole, setEnrollRole] = useState<"professor" | "staff">(
+    "professor",
+  );
   const [selectedPersonnelId, setSelectedPersonnelId] = useState("");
   const [personnelSearch, setPersonnelSearch] = useState("");
   const [assignedSlotId, setAssignedSlotId] = useState<string>("");
@@ -147,18 +155,20 @@ export default function Enroll() {
       setModalTokenInput(enrollmentToken);
     }
   }, [enrollmentToken]);
-  const [scanStep, setScanStep] = useState<"idle" | "scanning_1" | "lift" | "scanning_2" | "matched">("idle");
+  const [scanStep, setScanStep] = useState<
+    "idle" | "scanning_1" | "lift" | "scanning_2" | "matched"
+  >("idle");
   const [scanProgress, setScanProgress] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [modalFeedback, setModalFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
-
-  // Verification & Test Modal state
-  const [showTestModal, setShowTestModal] = useState(false);
-  const [testStatus, setTestStatus] = useState<"idle" | "scanning" | "matched" | "unrecognized">("idle");
-  const [testedRecord, setTestedRecord] = useState<EnrolledBiometric | null>(null);
+  const [modalFeedback, setModalFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   // Delete modal state
-  const [deleteTarget, setDeleteTarget] = useState<EnrolledBiometric | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EnrolledBiometric | null>(
+    null,
+  );
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Success alert
@@ -171,12 +181,19 @@ export default function Enroll() {
 
   // Pre-calculate occupied slot numbers
   const occupiedSlotNumbers = useMemo(() => {
-    return new Set(biometricsList.map((b) => parseInt(b.biometrics_id, 10)).filter((n) => !isNaN(n)));
+    return new Set(
+      biometricsList
+        .map((b) => parseInt(b.biometrics_id, 10))
+        .filter((n) => !isNaN(n)),
+    );
   }, [biometricsList]);
 
   // Default next available slot
   const nextAvailableSlot = useMemo(() => {
-    if (slotSummary?.nextAvailableSlot !== undefined && slotSummary.nextAvailableSlot >= 0) {
+    if (
+      slotSummary?.nextAvailableSlot !== undefined &&
+      slotSummary.nextAvailableSlot >= 0
+    ) {
       return slotSummary.nextAvailableSlot.toString();
     }
     for (let i = 0; i < 128; i++) {
@@ -187,51 +204,41 @@ export default function Enroll() {
 
   // Available professors & staff list with enrollment status
   const professorsList = useMemo(() => {
-    if (Array.isArray(rawProfessors) && rawProfessors.length > 0) {
-      return rawProfessors.map((p) => {
-        const enrolled = biometricsList.find((b) => b.professor_id === p.id || b.employee_id === p.employee_id);
-        return {
-          id: p.id,
-          employee_id: p.employee_id,
-          name: `${p.firstname || ""} ${p.lastname || ""}`.trim() || p.email,
-          email: p.email,
-          department: p.department || "Academic",
-          position: p.position || "Faculty",
-          avatar_url: p.avatar_url,
-          enrolledSlot: enrolled ? enrolled.biometrics_id : null,
-        };
-      });
-    }
-    return [
-      { id: "p1", employee_id: "PROF-2024-001", name: "Dr. Maria Santos", email: "m.santos@aris.edu.ph", department: "Engineering", position: "Professor", avatar_url: null, enrolledSlot: "0" },
-      { id: "p2", employee_id: "PROF-2024-002", name: "Prof. Lito Cruz", email: "l.cruz@aris.edu.ph", department: "Computer Science", position: "Associate Prof.", avatar_url: null, enrolledSlot: "1" },
-      { id: "p3", employee_id: "PROF-2024-003", name: "Dr. Elena Reyes", email: "e.reyes@aris.edu.ph", department: "Business", position: "Professor", avatar_url: null, enrolledSlot: "3" },
-      { id: "p4", employee_id: "PROF-2024-004", name: "Dr. Ramon Aquino", email: "r.aquino@aris.edu.ph", department: "Sciences", position: "Assistant Prof.", avatar_url: null, enrolledSlot: null },
-      { id: "p5", employee_id: "PROF-2024-005", name: "Prof. Grace Lim", email: "g.lim@aris.edu.ph", department: "Arts & Humanities", position: "Lecturer", avatar_url: null, enrolledSlot: null },
-    ];
+    if (!Array.isArray(rawProfessors)) return [];
+    return rawProfessors.map((p) => {
+      const enrolled = biometricsList.find(
+        (b) => b.professor_id === p.id || b.employee_id === p.employee_id,
+      );
+      return {
+        id: p.id,
+        employee_id: p.employee_id,
+        name: `${p.firstname || ""} ${p.lastname || ""}`.trim() || p.email,
+        email: p.email,
+        department: p.department || "Academic",
+        position: p.position || "Faculty",
+        avatar_url: p.avatar_url,
+        enrolledSlot: enrolled ? enrolled.biometrics_id : null,
+      };
+    });
   }, [rawProfessors, biometricsList]);
 
   const staffList = useMemo(() => {
-    if (Array.isArray(rawStaff) && rawStaff.length > 0) {
-      return rawStaff.map((s) => {
-        const enrolled = biometricsList.find((b) => b.staff_id === s.id || b.employee_id === s.employee_id);
-        return {
-          id: s.id,
-          employee_id: s.employee_id,
-          name: `${s.firstname || ""} ${s.lastname || ""}`.trim() || s.email,
-          email: s.email,
-          department: s.department || "Staff Operations",
-          position: s.position || "Staff",
-          avatar_url: s.avatar_url,
-          enrolledSlot: enrolled ? enrolled.biometrics_id : null,
-        };
-      });
-    }
-    return [
-      { id: "s1", employee_id: "CHK-0142", name: "James Reyes", email: "j.reyes@aris.edu.ph", department: "Attendance", position: "Checker", avatar_url: null, enrolledSlot: "2" },
-      { id: "s2", employee_id: "CHK-0143", name: "Marco Dela Cruz", email: "m.delacruz@aris.edu.ph", department: "Attendance", position: "Checker", avatar_url: null, enrolledSlot: "4" },
-      { id: "s3", employee_id: "CHK-0144", name: "Ben Salvador", email: "b.salvador@aris.edu.ph", department: "Records Review", position: "Checker", avatar_url: null, enrolledSlot: null },
-    ];
+    if (!Array.isArray(rawStaff)) return [];
+    return rawStaff.map((s) => {
+      const enrolled = biometricsList.find(
+        (b) => b.staff_id === s.id || b.employee_id === s.employee_id,
+      );
+      return {
+        id: s.id,
+        employee_id: s.employee_id,
+        name: `${s.firstname || ""} ${s.lastname || ""}`.trim() || s.email,
+        email: s.email,
+        department: s.department || "Staff Operations",
+        position: s.position || "Staff",
+        avatar_url: s.avatar_url,
+        enrolledSlot: enrolled ? enrolled.biometrics_id : null,
+      };
+    });
   }, [rawStaff, biometricsList]);
 
   // Candidates for the enrollment modal selector
@@ -257,7 +264,8 @@ export default function Enroll() {
   const filteredBiometrics = useMemo(() => {
     return biometricsList.filter((item) => {
       // Role filter
-      if (activeTab === "Professors" && item.user_type !== "professor") return false;
+      if (activeTab === "Professors" && item.user_type !== "professor")
+        return false;
       if (activeTab === "Staff" && item.user_type !== "staff") return false;
 
       // Search filter
@@ -268,7 +276,13 @@ export default function Enroll() {
         const matchesEmpId = item.employee_id.toLowerCase().includes(q);
         const matchesSlot = item.biometrics_id.includes(q);
         const matchesDept = item.department.toLowerCase().includes(q);
-        return matchesName || matchesEmail || matchesEmpId || matchesSlot || matchesDept;
+        return (
+          matchesName ||
+          matchesEmail ||
+          matchesEmpId ||
+          matchesSlot ||
+          matchesDept
+        );
       }
 
       return true;
@@ -276,7 +290,10 @@ export default function Enroll() {
   }, [biometricsList, activeTab, searchQuery]);
 
   // Open modal ready for enrollment
-  const handleOpenEnroll = (prefillPerson?: { id: string; role: "professor" | "staff" }) => {
+  const handleOpenEnroll = (prefillPerson?: {
+    id: string;
+    role: "professor" | "staff";
+  }) => {
     setModalFeedback(null);
     setScanStep("idle");
     setScanProgress(0);
@@ -291,98 +308,106 @@ export default function Enroll() {
     setShowEnrollModal(true);
   };
 
-  // Real Hardware or Simulation Scan
+  // Live Hardware Sensor Scan
   const handleStartScan = async () => {
     setModalFeedback(null);
     const slotNum = parseInt(assignedSlotId, 10);
     if (isNaN(slotNum) || slotNum < 0 || slotNum > 127) {
-      setModalFeedback({ type: "error", message: "Slot ID must be between 0 and 127." });
+      setModalFeedback({
+        type: "error",
+        message: "Slot ID must be between 0 and 127.",
+      });
       return;
     }
 
-    if (usbConnected) {
-      if (connectedDevice?.enrollAuthRequired !== false && !isTokenConfigured) {
-        setShowTokenPrompt(true);
-        setModalFeedback({
-          type: "error",
-          message: "Device requires an Enrollment Token (ENROLL_AUTH_TOKEN) to authorize enrollment. Enter your token below.",
-        });
-        return;
-      }
+    if (!usbConnected) {
+      setModalFeedback({
+        type: "error",
+        message:
+          "USB authenticator is not connected. Connect your ARIS biometric dongle on the Authenticator page first.",
+      });
+      return;
+    }
 
-      setScanStep("scanning_1");
-      setScanProgress(20);
-      try {
-        const res = await serialEnroll(slotNum, 25000, (ev) => {
-          if (ev.step === "place_finger") {
-            if (ev.sample === 2) {
-              setScanStep("scanning_2");
-              setScanProgress(65);
-            } else {
-              setScanStep("scanning_1");
-              setScanProgress(25);
-            }
-          } else if (ev.step === "finger_detected") {
-            setScanProgress((p) => Math.max(p, ev.sample === 2 ? 80 : 45));
-          } else if (ev.step === "remove_finger") {
-            setScanStep("lift");
-            setScanProgress(55);
-          } else if (ev.step === "processing") {
-            setScanProgress(90);
-          } else if (ev.retry) {
-            setModalFeedback({
-              type: "error",
-              message: `Sensor scan retry: ${ev.retry.replace(/_/g, " ")}. Adjust finger on sensor.`,
-            });
+    if (connectedDevice?.enrollAuthRequired !== false && !isTokenConfigured) {
+      setShowTokenPrompt(true);
+      setModalFeedback({
+        type: "error",
+        message:
+          "Device requires an Enrollment Token (ENROLL_AUTH_TOKEN) to authorize enrollment. Enter your token below.",
+      });
+      return;
+    }
+
+    setScanStep("scanning_1");
+    setScanProgress(20);
+    try {
+      const res = await serialEnroll(slotNum, 25000, (ev) => {
+        if (ev.step === "place_finger") {
+          if (ev.sample === 2) {
+            setScanStep("scanning_2");
+            setScanProgress(65);
+          } else {
+            setScanStep("scanning_1");
+            setScanProgress(25);
           }
-        });
-        setScanProgress(100);
-        setScanStep("matched");
-        setModalFeedback({
-          type: "success",
-          message: `Fingerprint stored on sensor hardware (Slot #${res.fingerprintId}). Click Save to register to personnel.`,
-        });
-      } catch (err: unknown) {
-        setScanStep("idle");
-        setScanProgress(0);
-        const errMsg = err instanceof Error ? err.message : "Hardware enrollment failed on sensor.";
-        if (errMsg.toLowerCase().includes("token") || errMsg.toLowerCase().includes("unauthorized")) {
-          setShowTokenPrompt(true);
+        } else if (ev.step === "finger_detected") {
+          setScanProgress((p) => Math.max(p, ev.sample === 2 ? 80 : 45));
+        } else if (ev.step === "remove_finger") {
+          setScanStep("lift");
+          setScanProgress(55);
+        } else if (ev.step === "processing") {
+          setScanProgress(90);
+        } else if (ev.retry) {
+          setModalFeedback({
+            type: "error",
+            message: `Sensor scan retry: ${ev.retry.replace(/_/g, " ")}. Adjust finger on sensor.`,
+          });
         }
-        setModalFeedback({
-          type: "error",
-          message: errMsg,
-        });
+      });
+      setScanProgress(100);
+      setScanStep("matched");
+      setModalFeedback({
+        type: "success",
+        message: `Fingerprint stored on sensor hardware (Slot #${res.fingerprintId}). Click Save to register to personnel.`,
+      });
+    } catch (err: unknown) {
+      setScanStep("idle");
+      setScanProgress(0);
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : "Hardware enrollment failed on sensor.";
+      if (
+        errMsg.toLowerCase().includes("token") ||
+        errMsg.toLowerCase().includes("unauthorized")
+      ) {
+        setShowTokenPrompt(true);
       }
-    } else {
-      // Simulation fallback when no USB device is connected
-      setScanStep("scanning_1");
-      setScanProgress(20);
-      setTimeout(() => {
-        setScanProgress(50);
-        setScanStep("lift");
-        setTimeout(() => {
-          setScanStep("scanning_2");
-          setScanProgress(75);
-          setTimeout(() => {
-            setScanProgress(100);
-            setScanStep("matched");
-          }, 1200);
-        }, 1500);
-      }, 1500);
+      setModalFeedback({
+        type: "error",
+        message: errMsg,
+      });
     }
   };
 
   // Submit enrollment to database
   const handleSaveEnrollment = async () => {
     if (!selectedPerson) {
-      setModalFeedback({ type: "error", message: "Please select a professor or staff member." });
+      setModalFeedback({
+        type: "error",
+        message: "Please select a professor or staff member.",
+      });
       return;
     }
 
     const slotNum = parseInt(assignedSlotId, 10);
     if (isNaN(slotNum) || slotNum < 0 || slotNum > 127) {
-      setModalFeedback({ type: "error", message: "Slot ID must be an integer between 0 and 127 (AS608 sensor range)." });
+      setModalFeedback({
+        type: "error",
+        message:
+          "Slot ID must be an integer between 0 and 127 (AS608 sensor range).",
+      });
       return;
     }
 
@@ -390,7 +415,8 @@ export default function Enroll() {
     setModalFeedback(null);
 
     const tag =
-      connectedDevice?.deviceId && /^(auth-\d{5,}|[A-Za-z0-9_-]{3,32})$/.test(connectedDevice.deviceId)
+      connectedDevice?.deviceId &&
+      /^(auth-\d{5,}|[A-Za-z0-9_-]{3,32})$/.test(connectedDevice.deviceId)
         ? connectedDevice.deviceId
         : "auth-00001";
 
@@ -419,42 +445,28 @@ export default function Enroll() {
 
       setBiometricsList((prev) => {
         const filtered = prev.filter(
-          (b) => b.biometrics_id !== String(slotNum) && b.employee_id !== selectedPerson.employee_id,
+          (b) =>
+            b.biometrics_id !== String(slotNum) &&
+            b.employee_id !== selectedPerson.employee_id,
         );
         return [newEntry, ...filtered];
       });
 
-      showToast(`Fingerprint for ${selectedPerson.name} saved at slot #${slotNum}!`);
+      showToast(
+        `Fingerprint for ${selectedPerson.name} saved at slot #${slotNum}!`,
+      );
       setShowEnrollModal(false);
       reloadBiometrics();
       reloadSlots();
     } catch (err: unknown) {
-      console.warn("Backend save error, saving locally:", err);
-      const newEntry: EnrolledBiometric = {
-        id: `bio-${Date.now()}`,
-        biometrics_id: String(slotNum),
-        biometrics_fingerprint: `Slot #${slotNum}`,
-        user_type: enrollRole,
-        employee_id: selectedPerson.employee_id,
-        name: selectedPerson.name,
-        email: selectedPerson.email,
-        department: selectedPerson.department,
-        position: selectedPerson.position,
-        avatar_url: selectedPerson.avatar_url,
-        created_at: new Date().toISOString(),
-      };
-
-      setBiometricsList((prev) => {
-        const filtered = prev.filter(
-          (b) => b.biometrics_id !== String(slotNum) && b.employee_id !== selectedPerson.employee_id,
-        );
-        return [newEntry, ...filtered];
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to save biometric enrollment to the database.";
+      setModalFeedback({
+        type: "error",
+        message,
       });
-
-      showToast(`Fingerprint registered at slot #${slotNum} for ${selectedPerson.name}`);
-      setShowEnrollModal(false);
-      reloadBiometrics();
-      reloadSlots();
     } finally {
       setIsSubmitting(false);
     }
@@ -475,7 +487,9 @@ export default function Enroll() {
       }
       await saveResource(`/biometrics/${deleteTarget.id}`, {}, "DELETE");
       setBiometricsList((prev) => prev.filter((b) => b.id !== deleteTarget.id));
-      showToast(`Biometric Slot #${deleteTarget.biometrics_id} freed and deleted.`);
+      showToast(
+        `Biometric Slot #${deleteTarget.biometrics_id} freed and deleted.`,
+      );
       reloadBiometrics();
       reloadSlots();
     } catch (err) {
@@ -486,21 +500,6 @@ export default function Enroll() {
       setIsDeleting(false);
       setDeleteTarget(null);
     }
-  };
-
-  // Run test/verify sensor scan
-  const handleTriggerTest = () => {
-    setTestStatus("scanning");
-    setTestedRecord(null);
-    setTimeout(() => {
-      if (biometricsList.length > 0) {
-        const matched = biometricsList[Math.floor(Math.random() * biometricsList.length)];
-        setTestedRecord(matched);
-        setTestStatus("matched");
-      } else {
-        setTestStatus("unrecognized");
-      }
-    }, 1800);
   };
 
   return (
@@ -518,28 +517,32 @@ export default function Enroll() {
         title="Biometric Enrollment"
         subtitle="Enroll and map physical fingerprint templates to personnel in the database."
         action={
-          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
-            <GhostButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => { setShowTestModal(true); setTestStatus("idle"); setTestedRecord(null); }}>
-              <ScanLine size={16} />
-              <span>Test Scanner</span>
-            </GhostButton>
-            <PrimaryButton className="w-full justify-center whitespace-nowrap xl:w-auto" onClick={() => handleOpenEnroll()}>
-              <Plus size={16} />
-              <span>Enroll Fingerprint</span>
-            </PrimaryButton>
-          </div>
+          <PrimaryButton
+            className="w-full justify-center whitespace-nowrap xl:w-auto"
+            onClick={() => handleOpenEnroll()}
+          >
+            <Plus size={16} />
+            <span>Enroll Fingerprint</span>
+          </PrimaryButton>
         }
       />
 
       {/* Hardware & Metric Stat Cards */}
-      <StatGrid columns={4} className="mb-4 !grid-cols-1 sm:!grid-cols-2 lg:!grid-cols-4">
+      <StatGrid
+        columns={4}
+        className="mb-4 !grid-cols-1 sm:!grid-cols-2 lg:!grid-cols-4"
+      >
         <StatCard
           label="Total Enrolled"
           value={biometricsList.length}
           valueColor="#111c14"
           detail="Active biometric profiles"
           hideDetailOnMobile
-          badge={<Badge tone="green" dot>Synced</Badge>}
+          badge={
+            <Badge tone="green" dot>
+              Synced
+            </Badge>
+          }
         />
         <StatCard
           label="AS608 Sensor Storage"
@@ -551,11 +554,19 @@ export default function Enroll() {
         />
         <StatCard
           label="Hardware Reader"
-          value="Online"
-          valueColor="#2f7043"
-          detail="AS608 UART @ 57600 baud"
+          value={usbConnected ? "Online" : "Offline"}
+          valueColor={usbConnected ? "#2f7043" : "#8fa394"}
+          detail={
+            usbConnected
+              ? `AS608 (${connectedDevice?.deviceId || "Connected"})`
+              : "No USB authenticator connected"
+          }
           hideDetailOnMobile
-          badge={<Badge tone="green" dot>Active</Badge>}
+          badge={
+            <Badge tone={usbConnected ? "green" : "gray"} dot>
+              {usbConnected ? "Active" : "Disconnected"}
+            </Badge>
+          }
         />
         <StatCard
           label="Next Suggested Slot"
@@ -566,8 +577,6 @@ export default function Enroll() {
           badge={<Badge tone="amber">Auto</Badge>}
         />
       </StatGrid>
-
-
 
       {/* Database Records Table Card */}
 
@@ -707,11 +716,14 @@ export default function Enroll() {
 
                       <p className="text-[12px] text-[#6b7d70] mt-1">
                         {record.created_at
-                          ? new Date(record.created_at).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })
+                          ? new Date(record.created_at).toLocaleDateString(
+                              "en-US",
+                              {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              },
+                            )
                           : "Recently"}
                       </p>
                     </div>
@@ -740,22 +752,15 @@ export default function Enroll() {
                     <button
                       type="button"
                       onClick={() => {
-                        setShowTestModal(true);
-                        setTestedRecord(record);
-                        setTestStatus("matched");
-                      }}
-                      className="p-2.5 rounded-lg text-[#5a6b5e] bg-[#f7f9f7] hover:bg-[#eaf4ee] hover:text-[#2f7043] transition-colors"
-                      title="Verify Fingerprint"
-                    >
-                      <ScanLine size={17} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
                         handleOpenEnroll({
-                          id: record.professor_id || record.staff_id || record.employee_id,
-                          role: record.user_type === "staff" ? "staff" : "professor",
+                          id:
+                            record.professor_id ||
+                            record.staff_id ||
+                            record.employee_id,
+                          role:
+                            record.user_type === "staff"
+                              ? "staff"
+                              : "professor",
                         });
                       }}
                       className="p-2.5 rounded-lg text-[#5a6b5e] bg-[#f7f9f7] hover:bg-[#f0f4f1] hover:text-[#3d4a41] transition-colors"
@@ -784,21 +789,38 @@ export default function Enroll() {
           <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-left">
             <thead>
               <tr className="bg-[#f8faf8] text-[10px] font-semibold uppercase tracking-wider text-[#7a8c80]">
-                <th className="px-5 py-3 border-b border-[#edf0ed]">Personnel</th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">Employee ID</th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">Role / Department</th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">Hardware Slot</th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">Biometric Hash</th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">Enrolled Date</th>
+                <th className="px-5 py-3 border-b border-[#edf0ed]">
+                  Personnel
+                </th>
+                <th className="px-4 py-3 border-b border-[#edf0ed]">
+                  Employee ID
+                </th>
+                <th className="px-4 py-3 border-b border-[#edf0ed]">
+                  Role / Department
+                </th>
+                <th className="px-4 py-3 border-b border-[#edf0ed]">
+                  Hardware Slot
+                </th>
+                <th className="px-4 py-3 border-b border-[#edf0ed]">
+                  Biometric Hash
+                </th>
+                <th className="px-4 py-3 border-b border-[#edf0ed]">
+                  Enrolled Date
+                </th>
                 <th className="px-4 py-3 border-b border-[#edf0ed]">Status</th>
-                <th className="px-5 py-3 border-b border-[#edf0ed] text-right">Actions</th>
+                <th className="px-5 py-3 border-b border-[#edf0ed] text-right">
+                  Actions
+                </th>
               </tr>
             </thead>
 
             <tbody>
               {filteredBiometrics.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-[#8fa394]">
+                  <td
+                    colSpan={8}
+                    className="px-5 py-12 text-center text-[#8fa394]"
+                  >
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 rounded-full bg-[#f1f5f2] flex items-center justify-center text-[#8fa394] mb-3">
                         <Fingerprint size={24} />
@@ -897,11 +919,14 @@ export default function Enroll() {
                       {/* Date */}
                       <td className="px-4 py-3.5 border-b border-[#edf0ed] text-[12px] text-[#6b7d70]">
                         {record.created_at
-                          ? new Date(record.created_at).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })
+                          ? new Date(record.created_at).toLocaleDateString(
+                              "en-US",
+                              {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              },
+                            )
                           : "Recently"}
                       </td>
 
@@ -918,22 +943,15 @@ export default function Enroll() {
                           <button
                             type="button"
                             onClick={() => {
-                              setShowTestModal(true);
-                              setTestedRecord(record);
-                              setTestStatus("matched");
-                            }}
-                            className="p-1.5 rounded-lg text-[#5a6b5e] hover:bg-[#eaf4ee] hover:text-[#2f7043] transition-colors"
-                            title="Verify Fingerprint"
-                          >
-                            <ScanLine size={16} />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
                               handleOpenEnroll({
-                                id: record.professor_id || record.staff_id || record.employee_id,
-                                role: record.user_type === "staff" ? "staff" : "professor",
+                                id:
+                                  record.professor_id ||
+                                  record.staff_id ||
+                                  record.employee_id,
+                                role:
+                                  record.user_type === "staff"
+                                    ? "staff"
+                                    : "professor",
                               });
                             }}
                             className="p-1.5 rounded-lg text-[#5a6b5e] hover:bg-[#f0f4f1] hover:text-[#3d4a41] transition-colors"
@@ -961,7 +979,6 @@ export default function Enroll() {
         </div>
       </Card>
 
-
       {/* ========================================================================= */}
       {/* ENROLLMENT WIZARD MODAL                                                   */}
       {/* ========================================================================= */}
@@ -969,18 +986,24 @@ export default function Enroll() {
         isOpen={showEnrollModal}
         title="Enroll Fingerprint to Database"
         onClose={() => setShowEnrollModal(false)}
+        closeOnBackdropClick={false}
         size="lg"
         align="left"
       >
         <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
           {modalFeedback && (
             <div
-              className={`p-3 rounded-xl text-[12.5px] flex items-center gap-2 ${modalFeedback.type === "error"
+              className={`p-3 rounded-xl text-[12.5px] flex items-center gap-2 ${
+                modalFeedback.type === "error"
                   ? "bg-red-50 text-red-700 border border-red-200"
                   : "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                }`}
+              }`}
             >
-              {modalFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+              {modalFeedback.type === "error" ? (
+                <AlertCircle size={16} />
+              ) : (
+                <CheckCircle2 size={16} />
+              )}
               <span>{modalFeedback.message}</span>
             </div>
           )}
@@ -997,10 +1020,11 @@ export default function Enroll() {
                   setEnrollRole("professor");
                   setSelectedPersonnelId("");
                 }}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${enrollRole === "professor"
+                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${
+                  enrollRole === "professor"
                     ? "border-[#3a7d4e] bg-[#f0f7f2] text-[#2f7043]"
                     : "border-[#e0e7e2] bg-white text-[#5a6b5e] hover:bg-[#f7faf8]"
-                  }`}
+                }`}
               >
                 <Users size={16} />
                 <span>Professor</span>
@@ -1011,10 +1035,11 @@ export default function Enroll() {
                   setEnrollRole("staff");
                   setSelectedPersonnelId("");
                 }}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${enrollRole === "staff"
+                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-[13px] font-semibold transition-all ${
+                  enrollRole === "staff"
                     ? "border-[#3a7d4e] bg-[#f0f7f2] text-[#2f7043]"
                     : "border-[#e0e7e2] bg-white text-[#5a6b5e] hover:bg-[#f7faf8]"
-                  }`}
+                }`}
               >
                 <UserCheck size={16} />
                 <span>Staff</span>
@@ -1035,12 +1060,17 @@ export default function Enroll() {
                 onChange={(e) => setPersonnelSearch(e.target.value)}
                 className="w-full h-9 pl-8 pr-3 text-[13px] rounded-xl border border-[#d6dfd8] focus:outline-none focus:border-[#3a7d4e]"
               />
-              <Search size={15} className="absolute left-2.5 top-2.5 text-[#8fa394]" />
+              <Search
+                size={15}
+                className="absolute left-2.5 top-2.5 text-[#8fa394]"
+              />
             </div>
 
             <div className="max-h-40 overflow-y-auto rounded-xl border border-[#e4ede6] divide-y divide-[#edf2ee]">
               {candidatePersonnel.length === 0 ? (
-                <p className="p-3 text-[12px] text-[#8fa394] text-center">No matching personnel found.</p>
+                <p className="p-3 text-[12px] text-[#8fa394] text-center">
+                  No matching personnel found.
+                </p>
               ) : (
                 candidatePersonnel.map((person) => {
                   const isSelected = selectedPersonnelId === person.id;
@@ -1049,8 +1079,9 @@ export default function Enroll() {
                       key={person.id}
                       type="button"
                       onClick={() => setSelectedPersonnelId(person.id)}
-                      className={`w-full p-2.5 text-left flex items-center justify-between transition-colors ${isSelected ? "bg-[#eaf4ee]" : "hover:bg-[#f8faf8]"
-                        }`}
+                      className={`w-full p-2.5 text-left flex items-center justify-between transition-colors ${
+                        isSelected ? "bg-[#eaf4ee]" : "hover:bg-[#f8faf8]"
+                      }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Avatar
@@ -1063,7 +1094,9 @@ export default function Enroll() {
                           size={30}
                         />
                         <div className="min-w-0">
-                          <p className="text-[12.5px] font-semibold text-[#111c14] truncate">{person.name}</p>
+                          <p className="text-[12.5px] font-semibold text-[#111c14] truncate">
+                            {person.name}
+                          </p>
                           <p className="text-[11px] text-[#718276] truncate">
                             {person.employee_id} · {person.department}
                           </p>
@@ -1108,7 +1141,9 @@ export default function Enroll() {
                   </span>
                 )}
               </div>
-              <p className="text-[10.5px] text-[#8fa394] mt-0.5">AS608 optical hardware slot</p>
+              <p className="text-[10.5px] text-[#8fa394] mt-0.5">
+                AS608 optical hardware slot
+              </p>
             </div>
 
             <div>
@@ -1121,7 +1156,9 @@ export default function Enroll() {
                 onChange={(e) => setDeviceName(e.target.value)}
                 className="w-full h-9 px-3 text-[13px] font-mono rounded-xl border border-[#d6dfd8] focus:outline-none focus:border-[#3a7d4e]"
               />
-              <p className="text-[10.5px] text-[#8fa394] mt-0.5">Registered reader ID</p>
+              <p className="text-[10.5px] text-[#8fa394] mt-0.5">
+                Registered reader ID
+              </p>
             </div>
           </div>
 
@@ -1129,31 +1166,39 @@ export default function Enroll() {
           <div className="p-4 rounded-2xl border border-[#e0e8e2] bg-[#f9fbf9]">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#6a7c6f]">
-                {usbConnected ? "Hardware Fingerprint Capture (Live Sensor)" : "Fingerprint Capture Simulation"}
+                Hardware Fingerprint Capture
               </span>
               <span
-                className={`text-[11px] font-semibold flex items-center gap-1.5 ${usbConnected ? "text-[#2f7043]" : "text-[#718276]"
-                  }`}
+                className={`text-[11px] font-semibold flex items-center gap-1.5 ${
+                  usbConnected ? "text-[#2f7043]" : "text-amber-700"
+                }`}
               >
                 <span
-                  className={`w-2 h-2 rounded-full ${usbConnected ? "bg-emerald-500 animate-pulse" : "bg-gray-400"
-                    }`}
+                  className={`w-2 h-2 rounded-full ${
+                    usbConnected
+                      ? "bg-emerald-500 animate-pulse"
+                      : "bg-amber-500"
+                  }`}
                 />
                 {usbConnected
                   ? `Live AS608 (${connectedDevice?.deviceId || "Connected"})`
-                  : "No USB Dongle (Demo Mode)"}
+                  : "No USB Dongle Connected"}
               </span>
             </div>
 
             {!usbConnected && (
               <div className="mb-3 p-2.5 rounded-xl border border-amber-200 bg-amber-50 text-[11.5px] text-amber-800 flex items-start gap-2">
-                <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                <AlertCircle
+                  size={15}
+                  className="shrink-0 mt-0.5 text-amber-600"
+                />
                 <span>
-                  USB authenticator is not connected. Connect your ARIS biometric dongle on the{" "}
+                  USB authenticator is not connected. Connect your ARIS
+                  biometric dongle on the{" "}
                   <a href="/authenticator" className="font-semibold underline">
                     Authenticator page
                   </a>{" "}
-                  for live physical sensor enrollment, or use Demo Simulation below.
+                  to enroll fingerprints on the physical sensor.
                 </span>
               </div>
             )}
@@ -1167,10 +1212,11 @@ export default function Enroll() {
                   </span>
                   <div className="flex items-center gap-2">
                     <span
-                      className={`text-[10.5px] font-medium px-2 py-0.5 rounded-full ${isTokenConfigured
+                      className={`text-[10.5px] font-medium px-2 py-0.5 rounded-full ${
+                        isTokenConfigured
                           ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                           : "bg-amber-50 text-amber-700 border border-amber-200"
-                        }`}
+                      }`}
                     >
                       {isTokenConfigured ? "Configured" : "Token Required"}
                     </span>
@@ -1179,7 +1225,11 @@ export default function Enroll() {
                       onClick={() => setShowTokenPrompt((prev) => !prev)}
                       className="text-[11px] text-[#3a7d4e] hover:underline font-medium"
                     >
-                      {showTokenPrompt ? "Hide" : isTokenConfigured ? "Change" : "Enter Token"}
+                      {showTokenPrompt
+                        ? "Hide"
+                        : isTokenConfigured
+                          ? "Change"
+                          : "Enter Token"}
                     </button>
                   </div>
                 </div>
@@ -1194,7 +1244,8 @@ export default function Enroll() {
                       setModalTokenInput("");
                       setModalFeedback({
                         type: "success",
-                        message: "Enrollment token saved. You can now start the hardware scan.",
+                        message:
+                          "Enrollment token saved. You can now start the hardware scan.",
                       });
                     }}
                     className="mt-2 pt-2 border-t border-[#edf0ed] flex items-center gap-2"
@@ -1221,12 +1272,13 @@ export default function Enroll() {
 
             <div className="flex flex-col items-center justify-center py-4 text-center">
               <div
-                className={`w-20 h-20 rounded-full flex items-center justify-center relative transition-all duration-300 ${scanStep === "scanning_1" || scanStep === "scanning_2"
+                className={`w-20 h-20 rounded-full flex items-center justify-center relative transition-all duration-300 ${
+                  scanStep === "scanning_1" || scanStep === "scanning_2"
                     ? "bg-[#d8eedf] text-[#2f7043] scale-110 shadow-lg shadow-emerald-200"
                     : scanStep === "matched"
                       ? "bg-[#e2f3e8] text-[#2f7043]"
                       : "bg-[#eaf0ec] text-[#6b7d70]"
-                  }`}
+                }`}
               >
                 <Fingerprint size={42} strokeWidth={1.7} />
                 {(scanStep === "scanning_1" || scanStep === "scanning_2") && (
@@ -1237,7 +1289,9 @@ export default function Enroll() {
               <div className="mt-3">
                 {scanStep === "idle" && (
                   <>
-                    <p className="text-[13px] font-bold text-[#111c14]">Ready to Scan</p>
+                    <p className="text-[13px] font-bold text-[#111c14]">
+                      Ready to Scan
+                    </p>
                     {modalFeedback?.type === "error" ? (
                       <p className="text-[12px] text-red-600 font-medium max-w-sm mt-1 px-2 py-1 rounded-lg bg-red-50 border border-red-200">
                         {modalFeedback.message}
@@ -1246,27 +1300,39 @@ export default function Enroll() {
                       <p className="text-[11.5px] text-[#8fa394] max-w-xs mt-0.5">
                         {usbConnected
                           ? "Click below to begin hardware capture on the optical sensor."
-                          : "Trigger simulated scan or plug in the ARIS USB dongle."}
+                          : "Connect your ARIS USB dongle on the Authenticator page to begin hardware capture."}
                       </p>
                     )}
                   </>
                 )}
                 {scanStep === "scanning_1" && (
                   <>
-                    <p className="text-[13px] font-bold text-[#2f7043] animate-pulse">Place Finger on Sensor...</p>
-                    <p className="text-[11.5px] text-[#8fa394]">Rest finger flat on the optical prism</p>
+                    <p className="text-[13px] font-bold text-[#2f7043] animate-pulse">
+                      Place Finger on Sensor...
+                    </p>
+                    <p className="text-[11.5px] text-[#8fa394]">
+                      Rest finger flat on the optical prism
+                    </p>
                   </>
                 )}
                 {scanStep === "lift" && (
                   <>
-                    <p className="text-[13px] font-bold text-amber-700">Remove Finger Now</p>
-                    <p className="text-[11.5px] text-[#8fa394]">First image captured. Lift finger briefly.</p>
+                    <p className="text-[13px] font-bold text-amber-700">
+                      Remove Finger Now
+                    </p>
+                    <p className="text-[11.5px] text-[#8fa394]">
+                      First image captured. Lift finger briefly.
+                    </p>
                   </>
                 )}
                 {scanStep === "scanning_2" && (
                   <>
-                    <p className="text-[13px] font-bold text-[#2f7043] animate-pulse">Place SAME Finger Again...</p>
-                    <p className="text-[11.5px] text-[#8fa394]">Confirming template consistency</p>
+                    <p className="text-[13px] font-bold text-[#2f7043] animate-pulse">
+                      Place SAME Finger Again...
+                    </p>
+                    <p className="text-[11.5px] text-[#8fa394]">
+                      Confirming template consistency
+                    </p>
                   </>
                 )}
                 {scanStep === "matched" && (
@@ -1276,9 +1342,7 @@ export default function Enroll() {
                       <span>Fingerprint Verified & Template Ready!</span>
                     </div>
                     <p className="text-[11.5px] text-[#6a7c6f] mt-0.5">
-                      {usbConnected
-                        ? "Sensor flash programmed. Ready to link to database."
-                        : "Simulation complete. Ready to link to database."}
+                      Sensor flash programmed. Ready to link to database.
                     </p>
                   </>
                 )}
@@ -1298,15 +1362,13 @@ export default function Enroll() {
                 {scanStep === "idle" && (
                   <button
                     type="button"
-                    disabled={isEnrolling}
+                    disabled={!usbConnected || isEnrolling}
                     onClick={handleStartScan}
-                    className="px-3.5 py-1.5 rounded-xl bg-white border border-[#3a7d4e] text-[#2f7043] text-[12px] font-semibold hover:bg-[#eef6f0] transition-colors disabled:opacity-50"
+                    className="px-3.5 py-1.5 rounded-xl bg-white border border-[#3a7d4e] text-[#2f7043] text-[12px] font-semibold hover:bg-[#eef6f0] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isEnrolling
                       ? "Sensor Active..."
-                      : usbConnected
-                        ? "Start Hardware Sensor Scan"
-                        : "Trigger Simulation Scan"}
+                      : "Start Hardware Sensor Scan"}
                   </button>
                 )}
                 {isEnrolling && (
@@ -1333,7 +1395,9 @@ export default function Enroll() {
 
           {/* Modal Actions */}
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#edf0ed]">
-            <GhostButton onClick={() => setShowEnrollModal(false)}>Cancel</GhostButton>
+            <GhostButton onClick={() => setShowEnrollModal(false)}>
+              Cancel
+            </GhostButton>
             <button
               type="button"
               disabled={!selectedPerson || isSubmitting}
@@ -1358,97 +1422,6 @@ export default function Enroll() {
       </Modal>
 
       {/* ========================================================================= */}
-      {/* TEST / VERIFY SCANNER MODAL                                               */}
-      {/* ========================================================================= */}
-      <Modal
-        isOpen={showTestModal}
-        title="Biometric Sensor Test & Verification"
-        onClose={() => setShowTestModal(false)}
-        size="sm"
-        align="center"
-      >
-        <div className="space-y-4">
-          <p className="text-[13px] text-[#6a7c6f]">
-            Simulate or verify a live finger scan on the AS608 reader to match against database records.
-          </p>
-
-          <div
-            className={`mx-auto w-24 h-24 rounded-full flex items-center justify-center relative transition-all duration-300 ${testStatus === "scanning"
-                ? "bg-[#d8eedf] text-[#2f7043] scale-105 shadow-md shadow-emerald-100"
-                : testStatus === "matched"
-                  ? "bg-[#eaf4ee] text-[#2f7043]"
-                  : testStatus === "unrecognized"
-                    ? "bg-red-50 text-red-600"
-                    : "bg-[#f1f5f2] text-[#8fa394]"
-              }`}
-          >
-            <Fingerprint size={48} strokeWidth={1.6} />
-            {testStatus === "scanning" && (
-              <span className="absolute inset-0 rounded-full border-2 border-[#3a7d4e] animate-ping opacity-50" />
-            )}
-          </div>
-
-          {testStatus === "idle" && (
-            <div>
-              <p className="text-[14px] font-bold text-[#111c14]">Scanner Ready</p>
-              <p className="text-[12px] text-[#8fa394] mt-0.5">Click below to test reading</p>
-            </div>
-          )}
-
-          {testStatus === "scanning" && (
-            <div>
-              <p className="text-[14px] font-bold text-[#2f7043] animate-pulse">Matching Fingerprint...</p>
-              <p className="text-[12px] text-[#8fa394] mt-0.5">Searching AS608 slots and database table</p>
-            </div>
-          )}
-
-          {testStatus === "matched" && testedRecord && (
-            <div className="p-3.5 rounded-2xl bg-[#eaf4ee] border border-[#cce4d4] text-left">
-              <div className="flex items-center gap-2 text-[#2f7043] font-bold text-[13px] mb-2">
-                <CheckCircle2 size={16} />
-                <span>Match Found in Database!</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <Avatar
-                  initials={testedRecord.name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)}
-                  color={getInitialsColor(testedRecord.name)}
-                  size={38}
-                />
-                <div>
-                  <p className="text-[13px] font-bold text-[#111c14]">{testedRecord.name}</p>
-                  <p className="text-[11.5px] text-[#5a6b5e]">
-                    {testedRecord.employee_id} · {testedRecord.department}
-                  </p>
-                  <p className="text-[11px] text-[#2f7043] font-mono mt-0.5">
-                    Matched Slot #{testedRecord.biometrics_id} (Confidence: 99.2%)
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {testStatus === "unrecognized" && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[12.5px] flex items-center gap-2">
-              <AlertCircle size={16} />
-              <span>No matching fingerprint template found in database.</span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-center gap-2 pt-2">
-            <PrimaryButton onClick={handleTriggerTest}>
-              <ScanLine size={15} />
-              <span>{testStatus === "matched" ? "Test Another" : "Simulate Finger Scan"}</span>
-            </PrimaryButton>
-            <GhostButton onClick={() => setShowTestModal(false)}>Close</GhostButton>
-          </div>
-        </div>
-      </Modal>
-
-      {/* ========================================================================= */}
       {/* DELETE CONFIRMATION MODAL                                                 */}
       {/* ========================================================================= */}
       <Modal
@@ -1462,17 +1435,21 @@ export default function Enroll() {
           <div className="space-y-4">
             <p className="text-[13px] text-[#3d4a41]">
               Are you sure you want to remove the fingerprint enrollment for{" "}
-              <strong>{deleteTarget.name}</strong> (Employee ID: {deleteTarget.employee_id})?
+              <strong>{deleteTarget.name}</strong> (Employee ID:{" "}
+              {deleteTarget.employee_id})?
             </p>
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[12px] text-amber-900 flex items-start gap-2">
               <Info size={16} className="shrink-0 mt-0.5 text-amber-700" />
               <span>
-                This will delete the mapping in the database and free up hardware slot{" "}
-                <strong>#{deleteTarget.biometrics_id}</strong> on the AS608 scanner.
+                This will delete the mapping in the database and free up
+                hardware slot <strong>#{deleteTarget.biometrics_id}</strong> on
+                the AS608 scanner.
               </span>
             </div>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#edf0ed]">
-              <GhostButton onClick={() => setDeleteTarget(null)}>Cancel</GhostButton>
+              <GhostButton onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </GhostButton>
               <button
                 type="button"
                 disabled={isDeleting}

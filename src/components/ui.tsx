@@ -404,6 +404,7 @@ export function Modal({
   align = "center",
   fullScreenMobile = false,
   portalToBody = false,
+  closeOnBackdropClick = true,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -419,11 +420,13 @@ export function Modal({
   fullScreenMobile?: boolean;
   /** Render the overlay outside scrollable page containers. */
   portalToBody?: boolean;
+  /** Whether clicking the backdrop closes the modal. */
+  closeOnBackdropClick?: boolean;
 }) {
   if (!isOpen) return null;
   const isWide = size === "lg";
   const modal = (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 ${fullScreenMobile ? "p-3 sm:p-4" : "p-4"}`} onClick={onClose}>
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 ${fullScreenMobile ? "p-3 sm:p-4" : "p-4"}`} onClick={closeOnBackdropClick ? onClose : undefined}>
       <div
         role="dialog"
         aria-modal="true"
