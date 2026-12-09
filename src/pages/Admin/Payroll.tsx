@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { BRAND, BRAND_DARK } from "@/config/navigation";
-import { Card, PageTitle, GhostButton, Badge, SearchInput } from "@/components/ui";
+import { Card, PageTitle, GhostButton, Badge, SearchInput, usePagination, TablePagination } from "@/components/ui";
 import { useResource } from "@/hooks/useResource";
 import { useAuth } from "@/app/authContext";
 
@@ -39,6 +39,7 @@ export default function Payroll() {
     const className = record.status === "Approved" ? "Accepted" : record.status;
     return (recordFilter === "All records" || className === recordFilter) && `${record.name} ${record.type} ${record.period}`.toLowerCase().includes(search.toLowerCase());
   });
+  const { page, setPage, pageSize, pageItems: pagedRecords, total } = usePagination(filteredRecords, 10);
   const acceptedCount = records.filter((record) => record.status === "Approved").length;
   const rejectedCount = records.filter((record) => record.status === "Rejected").length;
   const payableAmount = records
@@ -138,7 +139,7 @@ export default function Payroll() {
         <div className="grid min-w-[960px] grid-cols-[2.2fr_0.7fr_1.1fr_1.2fr_1fr_1.2fr_1.2fr] gap-4 px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold" style={{ color: "#b6c3ba", background: "#fafbfa" }}>
           <span>Employee</span><span>Type</span><span>Period</span><span>Units</span><span className="text-right">Rate</span><span className="text-right">Amount</span><span className="text-right">Class</span>
         </div>
-        {filteredRecords.map((r) => (
+        {pagedRecords.map((r) => (
           <div key={r.id ?? `${r.name}-${r.period}`} className="grid min-w-[960px] grid-cols-[2.2fr_0.7fr_1.1fr_1.2fr_1fr_1.2fr_1.2fr] gap-4 items-center px-5 py-3 border-t transition-colors hover:bg-[#fafbfa]" style={{ borderColor: "#f2f4f2" }}>
             <span className="text-[13.5px] font-medium truncate" style={{ color: "#111c14" }}>{r.name}</span>
             <span className="text-[12px] font-semibold" style={{ color: r.type === "DTR" ? BRAND : "#3f8ecc" }}>{r.type}</span>
@@ -149,6 +150,7 @@ export default function Payroll() {
             <span className="flex justify-end"><Badge tone={statusTone[r.status]} dot>{r.status === "Approved" ? "Accepted" : r.status === "Pending" ? "Pending" : "Rejected"}</Badge></span>
           </div>
         ))}
+        <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} />
       </Card>
     </div>
   );

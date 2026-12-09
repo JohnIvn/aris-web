@@ -11,8 +11,6 @@ import {
 import {
   CalendarDays,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileUp,
   MapPin,
@@ -31,6 +29,7 @@ import {
   Modal,
   PageTitle,
   PrimaryButton,
+  TablePagination,
 } from "@/components/ui";
 import {
   downloadAllocationErrorReport,
@@ -2621,39 +2620,13 @@ export default function ProfessorAllocation() {
                 </table>
               </div>
               {visibleImportRows.length > 0 && (
-                <div className="flex flex-col gap-3 border-t border-[#edf1ee] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-center text-[11px] text-[#728078] sm:text-left">
-                    Showing {(currentImportPage - 1) * IMPORT_PAGE_SIZE + 1}–
-                    {Math.min(
-                      currentImportPage * IMPORT_PAGE_SIZE,
-                      visibleImportRows.length,
-                    )}{" "}
-                    of {visibleImportRows.length} results · Page{" "}
-                    {currentImportPage} of {importPageCount}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 sm:flex">
-                    <GhostButton
-                      className="w-full justify-center sm:w-auto"
-                      disabled={currentImportPage <= 1}
-                      onClick={() =>
-                        setImportPage((current) => Math.max(1, current - 1))
-                      }
-                    >
-                      <ChevronLeft size={14} /> Previous
-                    </GhostButton>
-                    <GhostButton
-                      className="w-full justify-center sm:w-auto"
-                      disabled={currentImportPage >= importPageCount}
-                      onClick={() =>
-                        setImportPage((current) =>
-                          Math.min(importPageCount, current + 1),
-                        )
-                      }
-                    >
-                      Next <ChevronRight size={14} />
-                    </GhostButton>
-                  </div>
-                </div>
+                <TablePagination
+                  total={visibleImportRows.length}
+                  page={currentImportPage}
+                  pageSize={IMPORT_PAGE_SIZE}
+                  onPageChange={setImportPage}
+                  itemLabel="results"
+                />
               )}
               {importValidation.invalidCount > 0 && (
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e3eae5] bg-[#fafbfa] p-3 text-[12px] text-[#35443a]">
@@ -3631,31 +3604,13 @@ export default function ProfessorAllocation() {
           </table>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-[#edf1ee] pt-4">
-          <span className="text-[12px] text-[#758279]">
-            Page{" "}
-            <strong className="text-[#35443a]">
-              {allocations.pages ? allocations.page : 0}
-            </strong>{" "}
-            of {allocations.pages}
-          </span>
-          <div className="flex gap-2">
-            <GhostButton
-              disabled={page <= 1}
-              onClick={() => setPage((value) => Math.max(1, value - 1))}
-              className="gap-1"
-            >
-              <ChevronLeft size={15} /> Previous
-            </GhostButton>
-            <GhostButton
-              disabled={page >= allocations.pages}
-              onClick={() => setPage((value) => value + 1)}
-              className="gap-1"
-            >
-              Next <ChevronRight size={15} />
-            </GhostButton>
-          </div>
-        </div>
+        <TablePagination
+          total={allocations.total}
+          page={allocations.page}
+          pageSize={allocations.page_size}
+          onPageChange={setPage}
+          itemLabel="allocations"
+        />
       </Card>
       <Modal
         isOpen={Boolean(selectedImportRow)}

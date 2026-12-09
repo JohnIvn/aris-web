@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { CloudUpload, Fingerprint } from "lucide-react";
-import { Badge, Card, PageTitle } from "@/components/ui";
+import { Badge, Card, PageTitle, usePagination, TablePagination } from "@/components/ui";
 import { useResource } from "@/hooks/useResource";
 import { useSerial } from "@/app/serialContext";
 
@@ -32,6 +32,7 @@ export default function HardwareMonitoring() {
     () => events.filter((event) => filter === "All" || event.status === filter),
     [events, filter],
   );
+  const { page, setPage, pageSize, pageItems: pagedEvents, total } = usePagination(filteredEvents, 10);
 
   const isUsbConnected = usbState === "connected";
 
@@ -137,7 +138,7 @@ export default function HardwareMonitoring() {
             <tbody>
               {loading && events.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-[12px] text-[#8fa394]">Loading hardware events...</td></tr>}
               {!loading && filteredEvents.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-[12px] text-[#8fa394]">No hardware events for this filter.</td></tr>}
-              {filteredEvents.map((event) => (
+              {pagedEvents.map((event) => (
                 <tr key={event.id} className="text-[10px] text-[#536258]">
                   <td className="whitespace-nowrap px-3 py-2.5" style={{ borderBottom: "1px solid #edf0ed" }}>{event.time}</td>
                   <td className="px-3 py-2.5" style={{ borderBottom: "1px solid #edf0ed" }}>{event.event}</td>
@@ -148,6 +149,7 @@ export default function HardwareMonitoring() {
             </tbody>
           </table>
         </div>
+        <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} itemLabel="events" className="mt-2" />
       </Card>
     </div>
   );

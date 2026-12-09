@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { BRAND } from "@/config/navigation";
 
 export function Card({
@@ -815,6 +815,118 @@ export function SubmissionDetail({
           />
         </div>
       </DetailSection>
+    </div>
+  );
+}
+
+export function usePagination<T>(items: T[], pageSize = 10) {
+  const [page, setPage] = useState(1);
+  const total = items.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.min(Math.max(1, page), pageCount);
+  const pageStart = (currentPage - 1) * pageSize;
+
+  const pageItems = useMemo(
+    () => items.slice(pageStart, pageStart + pageSize),
+    [items, pageStart, pageSize],
+  );
+
+  return {
+    page: currentPage,
+    setPage,
+    pageCount,
+    pageStart,
+    pageSize,
+    pageItems,
+    total,
+  };
+}
+
+export function TablePagination({
+  total,
+  page,
+  pageSize = 10,
+  onPageChange,
+  itemLabel = "records",
+  className = "",
+}: {
+  total: number;
+  page: number;
+  pageSize?: number;
+  onPageChange: (nextPage: number) => void;
+  itemLabel?: string;
+  className?: string;
+}) {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.min(Math.max(1, page), pageCount);
+  const [pageInput, setPageInput] = useState(String(currentPage));
+
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
+  if (total === 0) return null;
+
+  const pageStart = (currentPage - 1) * pageSize;
+  const pageEnd = Math.min(pageStart + pageSize, total);
+
+  const commitPage = () => {
+    const parsed = parseInt(pageInput.trim(), 10);
+    if (Number.isNaN(parsed)) {
+      setPageInput(String(currentPage));
+      return;
+    }
+    const clamped = Math.min(Math.max(1, parsed), pageCount);
+    setPageInput(String(clamped));
+    if (clamped !== currentPage) {
+      onPageChange(clamped);
+    }
+  };
+
+  return (
+    <div
+      className={`flex flex-col gap-3 border-t border-[#eef1ef] p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 ${className}`}
+    >
+      <p className="text-center text-[11.5px] text-[#8fa394] sm:text-left">
+        Showing {pageStart + 1}–{pageEnd} of {total} {itemLabel} · Page{" "}
+        {currentPage} of {pageCount}
+      </p>
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
+        <GhostButton
+          className="justify-center"
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+        >
+          <ChevronLeft size={14} /> Previous
+        </GhostButton>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            commitPage();
+          }}
+          className="flex items-center gap-1.5 text-[11.5px] text-[#8fa394]"
+        >
+          <span>Page</span>
+          <input
+            type="number"
+            min={1}
+            max={pageCount}
+            value={pageInput}
+            onChange={(event) => setPageInput(event.target.value)}
+            onBlur={commitPage}
+            aria-label="Page number"
+            className="h-8 w-14 rounded-lg border border-[#e2e8e4] bg-white px-2 text-center text-[12px] font-medium text-[#111c14] tabular-nums focus:border-[#3a7d4e] focus:outline-none"
+          />
+          <span>of {pageCount}</span>
+        </form>
+        <GhostButton
+          className="justify-center"
+          disabled={currentPage >= pageCount}
+          onClick={() => onPageChange(Math.min(pageCount, currentPage + 1))}
+        >
+          Next <ChevronRight size={14} />
+        </GhostButton>
+      </div>
     </div>
   );
 }

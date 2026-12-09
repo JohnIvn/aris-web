@@ -16,6 +16,8 @@ import {
   Toggle,
   initialsColor,
   SubmissionDetail,
+  usePagination,
+  TablePagination,
   type RecordKind,
   type RecordPayload,
   type StatusKind,
@@ -578,6 +580,15 @@ export default function Approvals() {
     });
   }, [scopedQueue, tab, query]);
 
+  const {
+    page: queuePage,
+    setPage: setQueuePage,
+    pageSize: queuePageSize,
+    pageItems: pagedQueue,
+    pageStart: queuePageStart,
+    total: queueTotal,
+  } = usePagination(filteredQueue, 10);
+
   // Board visibility filtering strictly for this role
   const visibleForBoard = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1073,9 +1084,9 @@ export default function Approvals() {
           ) : null}
 
           {/* Table Rows matching SystemLogs */}
-          {filteredQueue.map((item, idx) => (
+          {pagedQueue.map((item, idx) => (
             <div
-              key={item.id || idx}
+              key={item.id || queuePageStart + idx}
               onClick={() => {
                 setOpenId(item.id);
                 setRemark("");
@@ -1099,7 +1110,7 @@ export default function Approvals() {
               <div className="flex items-center gap-2.5 min-w-0 pr-2">
                 <Avatar
                   initials={initialsOf(item.faculty)}
-                  color={initialsColor(idx)}
+                  color={initialsColor(queuePageStart + idx)}
                   size={32}
                 />
                 <div className="flex flex-col min-w-0">
@@ -1170,6 +1181,13 @@ export default function Approvals() {
               </span>
             </div>
           ))}
+          <TablePagination
+            total={queueTotal}
+            page={queuePage}
+            pageSize={queuePageSize}
+            onPageChange={setQueuePage}
+            itemLabel="submissions"
+          />
         </Card>
       )}
 

@@ -1,6 +1,5 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -31,6 +30,7 @@ import {
   SubmissionDetail,
   StatCard,
   StatGrid,
+  TablePagination,
   type RecordKind,
   type RecordPayload,
   type StatusKind,
@@ -704,19 +704,12 @@ export default function Audit() {
         )}
 
         {!loading && !error && rows.length > 0 && (
-          <div className="flex flex-col gap-3 border-t border-[#eef1ef] p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-            <p className="text-center text-[11.5px] text-[#8fa394] sm:text-left">
-              Showing {pageStart + 1}–{Math.min(pageStart + AUDIT_PAGE_SIZE, rows.length)} of {rows.length} records · Page {currentPage} of {pageCount}
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:flex">
-              <GhostButton className="w-full justify-center sm:w-auto" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>
-                <ChevronLeft size={14} /> Previous
-              </GhostButton>
-              <GhostButton className="w-full justify-center sm:w-auto" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>
-                Next <ChevronRight size={14} />
-              </GhostButton>
-            </div>
-          </div>
+          <TablePagination
+            total={rows.length}
+            page={currentPage}
+            pageSize={AUDIT_PAGE_SIZE}
+            onPageChange={setPage}
+          />
         )}
       </Card>
     </div>

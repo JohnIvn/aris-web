@@ -25,6 +25,8 @@ import {
   StatGrid,
   Modal,
   initialsColor,
+  usePagination,
+  TablePagination,
 } from "@/components/ui";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
@@ -288,6 +290,14 @@ export default function Enroll() {
       return true;
     });
   }, [biometricsList, activeTab, searchQuery]);
+
+  const {
+    page: bioPage,
+    setPage: setBioPage,
+    pageSize: bioPageSize,
+    pageItems: pagedBiometrics,
+    total: bioTotal,
+  } = usePagination(filteredBiometrics, 10);
 
   // Open modal ready for enrollment
   const handleOpenEnroll = (prefillPerson?: {
@@ -632,7 +642,7 @@ export default function Enroll() {
               </div>
             </div>
           ) : (
-            filteredBiometrics.map((record) => {
+            pagedBiometrics.map((record) => {
               const initials = record.name
                 .split(" ")
                 .map((n) => n[0])
@@ -846,7 +856,7 @@ export default function Enroll() {
                   </td>
                 </tr>
               ) : (
-                filteredBiometrics.map((record) => {
+                pagedBiometrics.map((record) => {
                   const initials = record.name
                     .split(" ")
                     .map((n) => n[0])
@@ -977,6 +987,12 @@ export default function Enroll() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          total={bioTotal}
+          page={bioPage}
+          pageSize={bioPageSize}
+          onPageChange={setBioPage}
+        />
       </Card>
 
       {/* ========================================================================= */}

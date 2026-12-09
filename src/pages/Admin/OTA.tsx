@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Download, FileCode2, Plus, RefreshCw, Upload, X, XCircle } from "lucide-react";
-import { Badge, Card, PageTitle } from "@/components/ui";
+import { Badge, Card, PageTitle, usePagination, TablePagination } from "@/components/ui";
 import { apiClient } from "@/services/apiClient";
 
 const OTA_BUCKET =
@@ -34,6 +34,7 @@ export default function OTA() {
   const [selectedOtaFile, setSelectedOtaFile] = useState<OTAFile | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [files, setFiles] = useState<OTAFile[]>([]);
+  const { page, setPage, pageSize, pageItems: pagedFiles, total } = usePagination(files, 10);
   const [loadingFiles, setLoadingFiles] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -259,7 +260,7 @@ export default function OTA() {
                   </td>
                 </tr>
               )}
-              {files.map((file) => {
+              {pagedFiles.map((file) => {
                 const isSelected = selectedOtaFile?.name === file.name;
                 const isDownloading = downloadingFileName === file.name;
 
@@ -329,6 +330,7 @@ export default function OTA() {
             </tbody>
           </table>
         </div>
+        <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} itemLabel="files" />
       </Card>
 
       {isAddModalOpen && (

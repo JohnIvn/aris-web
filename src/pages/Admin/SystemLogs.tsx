@@ -13,6 +13,8 @@ import {
   Modal,
   StatCard,
   StatGrid,
+  usePagination,
+  TablePagination,
 } from "@/components/ui"
 
 type LogKind = "Auth" | "Security" | "Alert"
@@ -239,6 +241,15 @@ export default function SystemLogs() {
       return true
     })
   }, [normalizedLogs, tab, searchQuery, todayOnly])
+
+  const {
+    page,
+    setPage,
+    pageSize,
+    pageItems: pagedRows,
+    pageStart,
+    total,
+  } = usePagination(rows, 10)
 
   const handleExportCsv = () => {
     if (rows.length === 0) return
@@ -664,9 +675,9 @@ export default function SystemLogs() {
           </p>
         )}
 
-        {rows.map((l, i) => (
+        {pagedRows.map((l, i) => (
           <div
-            key={l.id || i}
+            key={l.id || pageStart + i}
             onClick={() => setSelectedLog(l)}
             role="button"
             tabIndex={0}
@@ -683,7 +694,7 @@ export default function SystemLogs() {
             <div className="flex items-center gap-2.5 min-w-0">
               <Avatar
                 initials={l.init}
-                color={l.kind === "Alert" ? "#c0392b" : initialsColor(i)}
+                color={l.kind === "Alert" ? "#c0392b" : initialsColor(pageStart + i)}
                 size={30}
               />
               <div className="flex flex-col min-w-0">
@@ -739,6 +750,7 @@ export default function SystemLogs() {
             </span>
           </div>
         ))}
+        <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} itemLabel="logs" />
       </Card>
     </div>
   )

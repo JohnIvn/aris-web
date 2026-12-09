@@ -10,7 +10,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { Download, FileUp, X } from "lucide-react";
 import ProfileDetailsModal, { ProfileModalData } from "@/components/ProfileDetailsModal";
-import { Card, PageTitle, PrimaryButton, GhostButton, SearchInput, Badge, Avatar, Tabs, StatCard, StatGrid, initialsColor, Modal } from "@/components/ui";
+import { Card, PageTitle, PrimaryButton, GhostButton, SearchInput, Badge, Avatar, Tabs, StatCard, StatGrid, initialsColor, Modal, usePagination, TablePagination } from "@/components/ui";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
 import { apiClient } from "@/services/apiClient";
@@ -229,6 +229,8 @@ function DataTable<T>({
   mobileMeta?: (row: T) => ReactNode;
   emptyText: string;
 }) {
+  const { page, setPage, pageSize, pageItems, pageStart, total } = usePagination(rows, 10);
+
   if (rows.length === 0) {
     return (
       <div className="w-full min-w-0 max-w-full px-4 py-12 text-center text-[13px]" style={{ color: "#8fa394" }}>
@@ -257,7 +259,7 @@ function DataTable<T>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, i) => (
+            {pageItems.map((row, i) => (
               <tr
                 key={getKey(row)}
                 onClick={() => onRowClick(row)}
@@ -274,7 +276,7 @@ function DataTable<T>({
                     }}
                     className="flex items-center gap-3 text-left"
                   >
-                    {renderPrimary(row, i)}
+                    {renderPrimary(row, pageStart + i)}
                   </button>
                 </td>
 
@@ -304,13 +306,13 @@ function DataTable<T>({
 
       {/* Mobile compact list */}
       <div className="divide-y xl:hidden" style={{ borderColor: "#f2f4f2" }}>
-        {rows.map((row, i) => (
+        {pageItems.map((row, i) => (
           <div
             key={getKey(row)}
             onClick={() => onRowClick(row)}
             className="flex cursor-pointer items-center justify-between gap-3 p-3 transition-colors active:bg-[#fafbfa]"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3">{renderPrimary(row, i)}</div>
+            <div className="flex min-w-0 flex-1 items-center gap-3">{renderPrimary(row, pageStart + i)}</div>
             <div className="flex flex-shrink-0 items-center gap-1">
               {mobileMeta && mobileMeta(row)}
               <RowMenu label={menuLabel(row)} items={getMenu(row)} />
@@ -318,6 +320,7 @@ function DataTable<T>({
           </div>
         ))}
       </div>
+      <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} />
     </>
   );
 }

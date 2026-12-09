@@ -13,6 +13,8 @@ import {
   Modal,
   StatCard,
   StatGrid,
+  usePagination,
+  TablePagination,
 } from "@/components/ui";
 
 function formatBytes(bytes: number) {
@@ -362,6 +364,30 @@ export default function Database() {
     return matchesSearch && matchesType;
   });
 
+  const {
+    page: backupPage,
+    setPage: setBackupPage,
+    pageSize: backupPageSize,
+    pageItems: pagedBackups,
+    total: backupTotal,
+  } = usePagination(filteredBackups, 10);
+
+  const {
+    page: healthPage,
+    setPage: setHealthPage,
+    pageSize: healthPageSize,
+    pageItems: pagedHealthChecks,
+    total: healthTotal,
+  } = usePagination(healthChecks, 10);
+
+  const {
+    page: restorePage,
+    setPage: setRestorePage,
+    pageSize: restorePageSize,
+    pageItems: pagedRestoreLogs,
+    total: restoreTotal,
+  } = usePagination(restoreLogData, 10);
+
   const confirmRestore = () => {
     if (!restoreTarget) return;
     const backupName = restoreTarget.name;
@@ -647,7 +673,7 @@ export default function Database() {
                     <span>Size & Checksum</span>
                     <span className="text-right">Actions</span>
                   </div>
-                  {filteredBackups.map((b) => (
+                  {pagedBackups.map((b) => (
                     <div
                       key={b.id}
                       className="grid min-w-[900px] grid-cols-[1.2fr_2fr_1.2fr_1.5fr_1.5fr_1fr] items-center border-t px-5 py-3.5 transition-colors hover:bg-[#fafbfa]"
@@ -742,7 +768,7 @@ export default function Database() {
 
                 {/* Mobile: brief rows */}
                 <div className="divide-y lg:hidden" style={{ borderColor: "#f2f4f2" }}>
-                  {filteredBackups.map((b) => (
+                  {pagedBackups.map((b) => (
                     <div key={b.id} className="flex items-center gap-3 p-3">
                       <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-[#eaf4ee]">
                         <svg
@@ -798,6 +824,13 @@ export default function Database() {
                     </div>
                   ))}
                 </div>
+                <TablePagination
+                  total={backupTotal}
+                  page={backupPage}
+                  pageSize={backupPageSize}
+                  onPageChange={setBackupPage}
+                  itemLabel="backups"
+                />
               </>
             )}
           </>
@@ -820,7 +853,7 @@ export default function Database() {
                 <span className="text-right">Status</span>
               </div>
 
-              {healthChecks.map((chk) => (
+              {pagedHealthChecks.map((chk) => (
                 <div
                   key={chk.id}
                   className="grid min-w-[980px] grid-cols-[2.2fr_3fr_1.4fr_0.8fr_1.1fr_1fr] items-center border-t px-5 py-3.5 transition-colors hover:bg-[#fafbfa]"
@@ -864,7 +897,7 @@ export default function Database() {
 
             {/* Mobile: brief rows */}
             <div className="divide-y lg:hidden" style={{ borderColor: "#f2f4f2" }}>
-              {healthChecks.map((chk) => (
+              {pagedHealthChecks.map((chk) => (
                 <div key={chk.id} className="flex items-center justify-between gap-3 p-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-medium" style={{ color: "#111c14" }}>
@@ -880,6 +913,13 @@ export default function Database() {
                 </div>
               ))}
             </div>
+            <TablePagination
+              total={healthTotal}
+              page={healthPage}
+              pageSize={healthPageSize}
+              onPageChange={setHealthPage}
+              itemLabel="checks"
+            />
           </>
         )}
 
@@ -899,7 +939,7 @@ export default function Database() {
                 <span>Duration</span>
                 <span className="text-right">Result</span>
               </div>
-              {restoreLogData.map((log) => (
+              {pagedRestoreLogs.map((log) => (
                 <div
                   key={log.id}
                   className="grid min-w-[900px] grid-cols-[1fr_1.8fr_2fr_1.5fr_1fr_1fr] items-center border-t px-5 py-3.5 transition-colors hover:bg-[#fafbfa]"
@@ -945,7 +985,7 @@ export default function Database() {
 
             {/* Mobile: brief rows */}
             <div className="divide-y lg:hidden" style={{ borderColor: "#f2f4f2" }}>
-              {restoreLogData.map((log) => (
+              {pagedRestoreLogs.map((log) => (
                 <div key={log.id} className="flex items-center justify-between gap-3 p-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-medium" style={{ color: "#111c14" }}>
@@ -964,6 +1004,13 @@ export default function Database() {
                 </div>
               ))}
             </div>
+            <TablePagination
+              total={restoreTotal}
+              page={restorePage}
+              pageSize={restorePageSize}
+              onPageChange={setRestorePage}
+              itemLabel="logs"
+            />
           </>
         )}
 

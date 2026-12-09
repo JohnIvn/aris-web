@@ -10,6 +10,8 @@ import {
   Modal,
   StatCard,
   StatGrid,
+  usePagination,
+  TablePagination,
 } from "@/components/ui";
 import { useResource } from "@/hooks/useResource";
 
@@ -192,6 +194,22 @@ export default function SoftwareMonitoring() {
       );
     });
   }, [serviceData, searchQuery]);
+
+  const {
+    page: endpointPage,
+    setPage: setEndpointPage,
+    pageSize: endpointPageSize,
+    pageItems: pagedEndpoints,
+    total: endpointTotal,
+  } = usePagination(endpointRows, 10);
+
+  const {
+    page: servicePage,
+    setPage: setServicePage,
+    pageSize: servicePageSize,
+    pageItems: pagedServices,
+    total: serviceTotal,
+  } = usePagination(serviceRows, 10);
 
   // Chart data
   const requestsSeries = charts?.requestsSeries || [30, 42, 55, 68, 75, 90, 85, 70, 60, 50, 45, 40];
@@ -900,7 +918,7 @@ export default function SoftwareMonitoring() {
               </p>
             )}
 
-            {endpointRows.map((e, i) => (
+            {pagedEndpoints.map((e, i) => (
               <div
                 key={`${e.method}-${e.path}-${i}`}
                 onClick={() => setSelectedEndpoint(e)}
@@ -961,6 +979,13 @@ export default function SoftwareMonitoring() {
                 </span>
               </div>
             ))}
+            <TablePagination
+              total={endpointTotal}
+              page={endpointPage}
+              pageSize={endpointPageSize}
+              onPageChange={setEndpointPage}
+              itemLabel="endpoints"
+            />
           </>
         ) : (
           <>
@@ -990,7 +1015,7 @@ export default function SoftwareMonitoring() {
               </p>
             )}
 
-            {serviceRows.map((s, i) => (
+            {pagedServices.map((s, i) => (
               <div
                 key={`${s.name}-${i}`}
                 onClick={() => setSelectedService(s)}
@@ -1052,6 +1077,13 @@ export default function SoftwareMonitoring() {
                 </span>
               </div>
             ))}
+            <TablePagination
+              total={serviceTotal}
+              page={servicePage}
+              pageSize={servicePageSize}
+              onPageChange={setServicePage}
+              itemLabel="services"
+            />
           </>
         )}
       </Card>

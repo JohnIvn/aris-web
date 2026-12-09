@@ -33,6 +33,8 @@ import {
   StatGrid,
   initialsColor,
   Modal,
+  usePagination,
+  TablePagination,
 } from "@/components/ui";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
@@ -506,6 +508,7 @@ function DataTable<T extends { id: string }>({
   emptyText: string;
 }) {
   const { ref: scrollRef, dragging, handlers } = useDragScroll<HTMLDivElement>();
+  const { page, setPage, pageSize, pageItems, pageStart, total } = usePagination(rows, 10);
 
   if (rows.length === 0) {
     return (
@@ -548,7 +551,7 @@ function DataTable<T extends { id: string }>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, i) => (
+            {pageItems.map((row, i) => (
               <tr
                 key={row.id}
                 onClick={() => onRowClick(row)}
@@ -565,7 +568,7 @@ function DataTable<T extends { id: string }>({
                     }}
                     className="flex items-center gap-3 text-left"
                   >
-                    {renderPrimary(row, i)}
+                    {renderPrimary(row, pageStart + i)}
                   </button>
                 </td>
 
@@ -594,14 +597,14 @@ function DataTable<T extends { id: string }>({
       </div>
 
       <div className="divide-y xl:hidden" style={{ borderColor: "#f2f4f2" }}>
-        {rows.map((row, i) => (
+        {pageItems.map((row, i) => (
           <div
             key={row.id}
             onClick={() => onRowClick(row)}
             className="flex items-center justify-between gap-3 p-3 transition-colors active:bg-[#fafbfa]"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              {renderPrimary(row, i)}
+              {renderPrimary(row, pageStart + i)}
             </div>
             <div className="flex flex-shrink-0 items-center gap-1">
               {mobileMeta && mobileMeta(row)}
@@ -610,6 +613,7 @@ function DataTable<T extends { id: string }>({
           </div>
         ))}
       </div>
+      <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} />
     </>
   );
 }
