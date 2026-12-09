@@ -93,6 +93,7 @@ export type AcademicRank = {
   description?: string | null;
   is_active: boolean;
   professor_count?: number;
+  allocated_professor_ids?: string[];
   created_at?: string;
 };
 
@@ -106,6 +107,7 @@ export type Course = {
   description?: string | null;
   is_active: boolean;
   professor_count?: number;
+  allocated_professor_ids?: string[];
   created_at?: string;
 };
 
@@ -907,6 +909,10 @@ export default function Curriculum() {
   };
 
   const getCourseMembers = (course: Course) => {
+    if (Array.isArray(course.allocated_professor_ids)) {
+      const allocatedIds = new Set(course.allocated_professor_ids);
+      return professors.filter((p) => Boolean(p.id && allocatedIds.has(p.id)));
+    }
     const targetDept = (course.department_name || "").toLowerCase().trim();
     return professors.filter((p) => {
       const d = (p.dept || "").toLowerCase().trim();

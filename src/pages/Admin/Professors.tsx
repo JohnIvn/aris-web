@@ -371,7 +371,7 @@ export default function Professors() {
     name: person.name ?? ([person.firstname, person.middlename, person.lastname].filter(Boolean).join(" ") || "Unknown professor"),
     dept: person.dept ?? person.department ?? "Unassigned",
     rank: person.rank ?? person.position ?? "Professor",
-    courses: person.courses ?? 0,
+    courses: Number(person.courses ?? 0),
     active: person.active ?? !person.is_banned,
     phone: person.phone ?? null,
     address: person.address ?? null,
