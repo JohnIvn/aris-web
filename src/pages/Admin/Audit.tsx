@@ -28,7 +28,6 @@ import {
   arTable,
   dtrTable,
   statusTone,
-  SubmissionDetail,
   StatCard,
   StatGrid,
   TablePagination,
@@ -266,10 +265,11 @@ export default function Audit() {
   const [page, setPage] = useState(1);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
   const [showExportSuccess, setShowExportSuccess] = useState(false);
-  const [selected, setSelected] = useState<{
-    log: AuditLog;
-    idx: number;
-  } | null>(null);
+
+  const openDetail = (log: AuditLog, idx: number) => {
+    const key = log.id || log.record.reference;
+    navigate(`/audit/${encodeURIComponent(key)}`, { state: { log, idx } });
+  };
 
   // Normalize data from either array or enveloped response
   const logs: AuditLog[] = useMemo(() => {
@@ -540,30 +540,6 @@ export default function Audit() {
         actions={<PrimaryButton onClick={() => setShowExportSuccess(false)}>OK</PrimaryButton>}
       >
         The audit log records have been exported and downloaded.
-      </Modal>
-
-      {/* Submission Detail Modal on Row Click */}
-      <Modal
-        isOpen={!!selected}
-        onClose={() => setSelected(null)}
-        title={selected ? `${selected.log.type} Submission Detail · ${selected.log.record.reference}` : "Submission Detail"}
-        size={selected?.log.type === "AR" ? "full" : "lg"}
-        align="left"
-        fullScreenMobile
-        portalToBody
-        actions={<GhostButton onClick={() => setSelected(null)}>Close</GhostButton>}
-      >
-        {selected && (
-          <SubmissionDetail
-            record={selected.log.record}
-            type={selected.log.type}
-            status={selected.log.result}
-            initials={selected.log.init}
-            colorIndex={selected.idx}
-            loggedAt={selected.log.time}
-            event={`${selected.log.action} · ${selected.log.target}`}
-          />
-        )}
       </Modal>
 
       <StatGrid className="mb-4">
@@ -855,7 +831,7 @@ export default function Audit() {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f2f4f2] pt-2">
                     <span className="text-[11.5px] text-[#8fa394]">{log.time}</span>
-                    <GhostButton onClick={() => setSelected({ log, idx: index })}>
+                    <GhostButton onClick={() => openDetail(log, index)}>
                       View full details
                     </GhostButton>
                   </div>
@@ -906,7 +882,7 @@ export default function Audit() {
                   <button
                     key={log.id ?? `${log.actor}-${log.time}-${index}`}
                     type="button"
-                    onClick={() => setSelected({ log, idx: index })}
+                    onClick={() => openDetail(log, index)}
                     title="Click to view full course outputs and submission breakdown"
                     className="grid min-w-[980px] w-full grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] items-center border-t px-5 py-3 text-left transition-colors hover:bg-[#fafbfa]"
                     style={{ borderColor: "#f2f4f2" }}

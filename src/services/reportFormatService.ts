@@ -84,6 +84,16 @@ export async function listReportFormats(
   return data;
 }
 
+export async function fetchMainReportFormat(
+  format: ReportFormatKind,
+): Promise<{ name: string; bytes: Uint8Array }> {
+  const data = await request<DownloadResponse>(`/reports/formats/${format}/main`);
+  if (!data?.content) {
+    throw new Error(`No main ${format.toUpperCase()} template is configured`);
+  }
+  return { name: data.name ?? `${format}-template.docx`, bytes: base64ToBytes(data.content) };
+}
+
 export async function downloadReportFormat(
   format: ReportFormatKind,
   name: string,

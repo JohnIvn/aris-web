@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { BRAND } from "@/config/navigation";
 import DocxViewer from "@/components/DocxViewer";
-import { base64ToBytes, triggerDocxDownload } from "@/services/reportFormatService";
+import { buildArPreviewFromRecord } from "@/services/arPreviewBuilder";
+import { base64ToBytes, fetchMainReportFormat, triggerDocxDownload } from "@/services/reportFormatService";
 
 export function Card({
   children,
@@ -501,6 +502,9 @@ export function Modal({
 export type RecordTable = {
   title: string;
   meta?: string;
+  datesHeld?: string;
+  topics?: string;
+  tasks?: string;
   columns: string[];
   rows: (string | number)[][];
 };
@@ -860,6 +864,7 @@ export function SubmissionDetail({
   colorIndex = 0,
   loggedAt,
   event,
+  showDocumentPreview = true,
 }: {
   record: RecordPayload;
   type: RecordKind;
@@ -869,6 +874,7 @@ export function SubmissionDetail({
   loggedAt: string;
   /** Optional one-line event summary, e.g. "AR submitted · Sep Cycle 1 · 18 outputs". */
   event?: string;
+  showDocumentPreview?: boolean;
 }) {
   const nextNum = String(3 + r.tables.length + (event ? 1 : 0)).padStart(2, "0");
   const hasContent = Boolean(r.topics || r.tasks || r.notes || r.attachment);
@@ -998,7 +1004,7 @@ export function SubmissionDetail({
         </DetailSection>
       )}
 
-      {type === "AR" && <ArDocumentPreviewSection record={r} />}
+      {type === "AR" && showDocumentPreview && <ArDocumentPreviewSection record={r} />}
 
       <DetailSection title="Status & Review">
         <div className="space-y-3">
@@ -1018,70 +1024,142 @@ export function SubmissionDetail({
   );
 }
 
-function ArDocumentPreviewSection({ record }: { record: RecordPayload }) {
+export function ArDocumentPreviewSection({
+  record,
+  embedded = false,
+}: {
+  record: RecordPayload;
+  embedded?: boolean;
+}) {
   const [renderError, setRenderError] = useState<string | null>(null);
-  const content = record.exportFile?.content;
+  const [generatedBytes, setGeneratedBytes] = useState<Uint8Array | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+
+  const attachedContent = record.exportFile?.content;
   const fileName =
     record.exportFile?.name ||
     `${record.reference || "Accomplishment_Report"}.docx`;
 
-  const { bytes, decodeError } = useMemo(() => {
-    if (!content) return { bytes: null, decodeError: null };
+  const { attachedBytes, decodeError } = useMemo(() => {
+    if (!attachedContent) return { attachedBytes: null, decodeError: null };
     try {
-      return { bytes: base64ToBytes(content), decodeError: null };
+      return { attachedBytes: base64ToBytes(attachedContent), decodeError: null };
     } catch {
       return {
-        bytes: null,
+        attachedBytes: null,
         decodeError: "Unable to decode the attached .docx preview.",
       };
     }
-  }, [content]);
+  }, [attachedContent]);
 
-  const errorMessage = decodeError || renderError;
+  useEffect(() => {
+    setRenderError(null);
+    if (attachedContent) {
+      setGeneratedBytes(null);
+      setGenError(null);
+      setGenerating(false);
+      return;
+    }
 
-  return (
-    <DetailSection title="Document Preview">
-      {!content ? (
-        <p className="text-[12.5px]" style={{ color: "#8fa394" }}>
-          No generated .docx preview is attached to this submission.
-        </p>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span
-              className="text-[12px] font-medium truncate"
-              style={{ color: "#5a6b5e" }}
-            >
-              {fileName}
-            </span>
-            <GhostButton
-              type="button"
-              onClick={() => triggerDocxDownload(fileName, content)}
-            >
-              Download .docx
-            </GhostButton>
-          </div>
-          {errorMessage ? (
-            <div
-              className="rounded-xl border px-3.5 py-2.5 text-[12.5px]"
-              style={{
-                background: "#fef2f2",
-                borderColor: "#fecaca",
-                color: "#991b1b",
-              }}
-            >
-              {errorMessage}
-            </div>
-          ) : (
-            <DocxViewer
-              bytes={bytes}
-              onError={(err) => setRenderError(err.message)}
-            />
-          )}
+    let cancelled = false;
+    setGenerating(true);
+    setGenError(null);
+    setGeneratedBytes(null);
+
+    fetchMainReportFormat("ar")
+      .then((tpl) => {
+        if (cancelled) return;
+        const built = buildArPreviewFromRecord(tpl.bytes, record);
+        if (!cancelled) setGeneratedBytes(built);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setGenError(
+            err instanceof Error
+              ? err.message
+              : "Unable to generate .docx preview from the main AR template.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setGenerating(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attachedContent, record]);
+
+  const activeBytes = attachedBytes ?? generatedBytes;
+  const errorMessage = decodeError || genError || renderError;
+
+  const handleDownload = () => {
+    if (attachedContent) {
+      triggerDocxDownload(fileName, attachedContent);
+      return;
+    }
+    if (!generatedBytes) return;
+    const blob = new Blob([generatedBytes as BlobPart], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const body = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className="text-[12px] font-medium truncate"
+          style={{ color: "#5a6b5e" }}
+        >
+          {fileName}
+          {!attachedContent && generatedBytes ? " · Generated from main AR template" : ""}
+        </span>
+        {activeBytes && (
+          <GhostButton type="button" onClick={handleDownload}>
+            Download .docx
+          </GhostButton>
+        )}
+      </div>
+
+      {generating ? (
+        <div
+          className="rounded-xl border border-[#e2e8e4] bg-[#fafbfa] py-12 text-center text-[13px]"
+          style={{ color: "#5a6b5e" }}
+        >
+          Generating document preview...
         </div>
+      ) : errorMessage ? (
+        <div
+          className="rounded-xl border px-3.5 py-2.5 text-[12.5px]"
+          style={{
+            background: "#fef2f2",
+            borderColor: "#fecaca",
+            color: "#991b1b",
+          }}
+        >
+          {errorMessage}
+        </div>
+      ) : (
+        <DocxViewer
+          bytes={activeBytes}
+          onError={(err) => setRenderError(err.message)}
+        />
       )}
-    </DetailSection>
+    </div>
   );
+
+  if (embedded) return body;
+
+  return <DetailSection title="Document Preview">{body}</DetailSection>;
 }
 
 export function usePagination<T>(items: T[], pageSize = 10) {

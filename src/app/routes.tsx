@@ -16,6 +16,7 @@ import Payroll from "@/pages/Admin/Payroll";
 import PayrollSettings from "@/pages/Admin/PayrollSettings";
 import AIML from "@/pages/Admin/AIML";
 import Audit from "@/pages/Admin/Audit";
+import AuditDetail from "@/pages/Admin/AuditDetail";
 import SystemLogs from "@/pages/Admin/SystemLogs";
 import Database from "@/pages/Admin/Database";
 import SoftwareMonitoring from "@/pages/Admin/SoftwareMonitoring";
@@ -183,6 +184,7 @@ export const router = createBrowserRouter([
       { path: "payroll/settings", Component: PayrollSettings },
       { path: "aiml", Component: AIML },
       { path: "audit", Component: Audit },
+      { path: "audit/:id", Component: AuditDetail },
       { path: "system-logs", Component: SystemLogs },
       { path: "database", Component: Database },
       { path: "enroll", Component: Enroll },
