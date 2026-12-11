@@ -412,8 +412,8 @@ export function Modal({
   children: ReactNode;
   actions?: ReactNode;
   icon?: ReactNode;
-  /** Dialog width: `sm` for confirms, `lg` for detail panels. */
-  size?: "sm" | "lg";
+  /** Dialog width: `sm` for confirms, `lg` for detail panels, `full` for document previews. */
+  size?: "sm" | "lg" | "full";
   /** Content alignment. Confirm dialogs center, detail panels left-align. */
   align?: "center" | "left";
   /** Expand detail dialogs to the viewport on mobile while retaining desktop sizing. */
@@ -424,7 +424,17 @@ export function Modal({
   closeOnBackdropClick?: boolean;
 }) {
   if (!isOpen) return null;
-  const isWide = size === "lg";
+  const isWide = size === "lg" || size === "full";
+  const desktopSizeClass =
+    size === "full"
+      ? "max-w-[980px]"
+      : size === "lg"
+        ? "max-w-3xl"
+        : "max-w-sm";
+  const mobileDesktopSizeClass =
+    size === "full"
+      ? "sm:max-h-[92vh] sm:max-w-[980px]"
+      : "sm:max-h-[88vh] sm:max-w-3xl";
   const modal = (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 ${fullScreenMobile ? "p-3 sm:p-4" : "p-4"}`} onClick={closeOnBackdropClick ? onClose : undefined}>
       <div
@@ -432,9 +442,11 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         onClick={(event) => event.stopPropagation()}
-        className={`flex w-full flex-col bg-white shadow-2xl ${
-          isWide ? "max-w-3xl" : "max-w-sm"
-        } ${fullScreenMobile ? "h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] max-w-none rounded-2xl p-0 sm:h-auto sm:max-h-[88vh] sm:max-w-3xl sm:rounded-3xl sm:p-6" : "max-h-[88vh] rounded-3xl p-6"} ${
+        className={`flex w-full flex-col bg-white shadow-2xl ${desktopSizeClass} ${
+          fullScreenMobile
+            ? `h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] max-w-none rounded-2xl p-0 sm:h-auto ${mobileDesktopSizeClass} sm:rounded-3xl sm:p-6`
+            : `${size === "full" ? "max-h-[92vh]" : "max-h-[88vh]"} rounded-3xl p-6`
+        } ${
           align === "center" ? "items-center text-center" : "text-left"
         } transform transition-all scale-100`}
       >
