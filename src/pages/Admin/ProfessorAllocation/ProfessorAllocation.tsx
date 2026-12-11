@@ -9,8 +9,10 @@ import {
   type SelectHTMLAttributes,
 } from "react";
 import {
+  ArrowLeft,
   CalendarDays,
   ChevronDown,
+  ChevronRight,
   Download,
   FileUp,
   MapPin,
@@ -21,6 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
 import { apiClient } from "@/services/apiClient";
 import {
   Badge,
@@ -521,11 +524,16 @@ function timeChoices(config?: AllocationConfig) {
   return choices;
 }
 
-function professorName(professor: Professor | Allocation) {
+function professorName(professor: Professor | Allocation): string {
   const names = [professor.firstname, professor.middlename, professor.lastname]
     .filter(Boolean)
     .join(" ");
-  return names || professor.professor_email;
+  return (
+    names ||
+    professor.professor_email ||
+    ("email" in professor ? professor.email : "") ||
+    "Unknown"
+  );
 }
 
 function errorMessage(error: unknown) {
@@ -809,7 +817,11 @@ function TypeChip({ type }: { type: Allocation["class_type"] }) {
   );
 }
 
-function Avatar({ allocation }: { allocation: Allocation }) {
+function Avatar({
+  allocation,
+}: {
+  allocation: Pick<Allocation, "firstname" | "lastname">;
+}) {
   const initials =
     `${allocation.firstname?.[0] ?? ""}${allocation.lastname?.[0] ?? ""}`.toUpperCase() ||
     "?";
@@ -1253,12 +1265,15 @@ function FieldError({ messages }: { messages?: string[] }) {
 }
 
 export default function ProfessorAllocation() {
+  const { professorId } = useParams<{ professorId?: string }>();
+  const navigate = useNavigate();
   const [options, setOptions] = useState<AllocationOptions>({
     programs: [],
     courses: [],
     professors: [],
     rooms: [],
   });
+  const [optionsLoading, setOptionsLoading] = useState(true);
   const [allocations, setAllocations] = useState<AllocationPage>({
     items: [],
     total: 0,
@@ -1266,11 +1281,13 @@ export default function ProfessorAllocation() {
     page_size: 10,
     pages: 0,
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [optionsError, setOptionsError] = useState("");
   const [revision, setRevision] = useState(0);
   const [optionsRevision, setOptionsRevision] = useState(0);
+  const [professorSearch, setProfessorSearch] = useState("");
+  const [professorPage, setProfessorPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -1288,7 +1305,7 @@ export default function ProfessorAllocation() {
     filters.program_id,
     filters.year_level,
     filters.section,
-    filters.professor_id,
+    professorId ? "" : filters.professor_id,
     filters.class_type,
   ].filter(Boolean).length;
   const [editingId, setEditingId] = useState("");
@@ -1359,6 +1376,7 @@ export default function ProfessorAllocation() {
 
   useEffect(() => {
     let active = true;
+    setOptionsLoading(true);
     setOptionsError("");
     apiClient
       .get<unknown>("/professor-allocations/options")
@@ -1399,6 +1417,9 @@ export default function ProfessorAllocation() {
       })
       .catch((error: unknown) => {
         if (active) setOptionsError(errorMessage(error));
+      })
+      .finally(() => {
+        if (active) setOptionsLoading(false);
       });
     return () => {
       active = false;
@@ -1422,10 +1443,29 @@ export default function ProfessorAllocation() {
   }, []);
 
   useEffect(() => {
+    setPage(1);
+    setSearch("");
+    setDebouncedSearch("");
+    setLoadError("");
+  }, [professorId]);
+
+  useEffect(() => {
+    if (!professorId) {
+      setAllocations({
+        items: [],
+        total: 0,
+        page: 1,
+        page_size: 10,
+        pages: 0,
+      });
+      setLoading(false);
+      return;
+    }
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
       if (value) params.set(key, value);
     });
+    params.set("professor_id", professorId);
     if (debouncedSearch) params.set("search", debouncedSearch);
     params.set("page", String(page));
     params.set("page_size", "10");
@@ -1439,7 +1479,7 @@ export default function ProfessorAllocation() {
       })
       .catch((error: unknown) => setLoadError(errorMessage(error)))
       .finally(() => setLoading(false));
-  }, [filters, debouncedSearch, page, revision]);
+  }, [filters, debouncedSearch, page, professorId, revision]);
 
   useEffect(() => {
     if (
@@ -1544,6 +1584,7 @@ export default function ProfessorAllocation() {
         ...term,
         academic_year: "2026-2027",
         ...lastUsed.current,
+        ...(professorId ? { professor: professorId } : {}),
       }),
     );
     setFormErrors({});
@@ -1798,6 +1839,7 @@ export default function ProfessorAllocation() {
         Object.entries(filters).forEach(([key, value]) => {
           if (value) params.set(key, value);
         });
+        if (professorId) params.set("professor_id", professorId);
         if (debouncedSearch) params.set("search", debouncedSearch);
         params.set("page", String(currentPage));
         params.set("page_size", "100");
@@ -2174,11 +2216,66 @@ export default function ProfessorAllocation() {
     return visibleImportRows.slice(start, start + IMPORT_PAGE_SIZE);
   }, [visibleImportRows, currentImportPage]);
 
+  const selectedProfessor = useMemo(
+    () =>
+      professorId
+        ? options.professors.find((item) => item.id === professorId) ?? null
+        : null,
+    [options.professors, professorId],
+  );
+  const filteredProfessors = useMemo(() => {
+    const term = professorSearch.trim().toLowerCase();
+    if (!term) return options.professors;
+    return options.professors.filter((item) => {
+      const fullName = professorName(item).toLowerCase();
+      return (
+        fullName.includes(term) ||
+        item.email.toLowerCase().includes(term)
+      );
+    });
+  }, [options.professors, professorSearch]);
+  const PROFESSOR_PAGE_SIZE = 10;
+  const professorPageCount = Math.max(
+    1,
+    Math.ceil(filteredProfessors.length / PROFESSOR_PAGE_SIZE),
+  );
+  const currentProfessorPage = Math.min(professorPage, professorPageCount);
+  const paginatedProfessors = useMemo(() => {
+    const start = (currentProfessorPage - 1) * PROFESSOR_PAGE_SIZE;
+    return filteredProfessors.slice(start, start + PROFESSOR_PAGE_SIZE);
+  }, [filteredProfessors, currentProfessorPage]);
+
+  const detailTitle = selectedProfessor
+    ? professorName(selectedProfessor)
+    : allocationItems[0]
+      ? professorName(allocationItems[0])
+      : "Professor Allocated Subjects";
+  const detailSubtitle =
+    selectedProfessor?.email ??
+    allocationItems[0]?.professor_email ??
+    "View and manage allocated subjects for this instructor.";
+
   return (
     <div className="min-w-0 w-full max-w-full space-y-5">
+      {professorId && (
+        <div>
+          <button
+            type="button"
+            onClick={() => navigate("/professor-allocation")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[12px] font-semibold text-[#28633b] transition-colors hover:bg-[#edf6ef] ${focusRing}`}
+          >
+            <ArrowLeft size={15} />
+            Back to Professors
+          </button>
+        </div>
+      )}
       <PageTitle
-        title="Professor Subject Allocation"
-        subtitle="Assign instructors to curriculum sections and manage class schedules."
+        title={professorId ? detailTitle : "Professor Subject Allocation"}
+        subtitle={
+          professorId
+            ? detailSubtitle
+            : "Select a professor to view and manage their allocated subjects."
+        }
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             <GhostButton
@@ -3299,32 +3396,177 @@ export default function ProfessorAllocation() {
       )}
       </div>
 
-      <Card className={`space-y-5 ${panelCls}`}>
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[16px] font-semibold text-[#17231a]">
-              Existing allocations
-            </h2>
-            <span className="rounded-full bg-[#edf6ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#28633b]">
-              {allocations.total}
-            </span>
+      {!professorId ? (
+        <Card className={`space-y-5 ${panelCls}`}>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-[16px] font-semibold text-[#17231a]">
+                Professors
+              </h2>
+              <span className="rounded-full bg-[#edf6ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#28633b]">
+                {filteredProfessors.length}
+              </span>
+            </div>
+            <div className="relative w-full lg:w-72">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8a968e]"
+              />
+              <input
+                value={professorSearch}
+                onChange={(event) => {
+                  setProfessorSearch(event.target.value);
+                  setProfessorPage(1);
+                }}
+                placeholder="Search professor by name or email…"
+                className={`h-10 w-full rounded-xl border border-[#dfe7e1] bg-[#fafbfa] pl-10 pr-3 text-[13px] transition-colors placeholder:text-[#9aa59d] focus:border-[#3a7d4e] focus:bg-white ${focusRing}`}
+              />
+            </div>
           </div>
-          <div className="relative w-full lg:w-72">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8a968e]"
-            />
-            <input
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Search professor, course, section…"
-              className={`h-10 w-full rounded-xl border border-[#dfe7e1] bg-[#fafbfa] pl-10 pr-3 text-[13px] transition-colors placeholder:text-[#9aa59d] focus:border-[#3a7d4e] focus:bg-white ${focusRing}`}
-            />
+
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3 xl:hidden">
+            {optionsLoading ? (
+              Array.from({ length: 3 }, (_, index) => (
+                <CardSkeleton key={index} />
+              ))
+            ) : paginatedProfessors.length === 0 ? (
+              <div className="col-span-full rounded-2xl border border-dashed border-[#d5e0d8] bg-[#fafbfa] px-4 py-12 text-center">
+                <Search size={22} className="mx-auto text-[#9fb3a5]" />
+                <p className="mt-2 text-[13px] font-medium text-[#35443a]">
+                  No professors match your search
+                </p>
+                <p className="mt-1 text-[12px] text-[#829087]">
+                  Try a different name or email.
+                </p>
+              </div>
+            ) : (
+              paginatedProfessors.map((professor) => (
+                <button
+                  key={professor.id}
+                  type="button"
+                  onClick={() =>
+                    navigate(`/professor-allocation/${professor.id}`)
+                  }
+                  className={`flex w-full items-center justify-between gap-3 rounded-2xl border border-[#e3eae5] bg-white p-4 text-left transition-all hover:border-[#c9dbd0] hover:shadow-sm ${focusRing}`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar allocation={professor} />
+                    <div className="min-w-0">
+                      <p className="truncate text-[14px] font-semibold text-[#17231a]">
+                        {professorName(professor)}
+                      </p>
+                      <p className="truncate text-[12px] text-[#7a897f]">
+                        {professor.email}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    size={16}
+                    className="shrink-0 text-[#829087]"
+                  />
+                </button>
+              ))
+            )}
           </div>
-        </div>
+
+          <div className="hidden overflow-x-auto rounded-2xl border border-[#e3eae5] xl:block">
+            <table className="w-full min-w-[640px] text-left text-[12px]">
+              <thead className="bg-[#f4f8f5] text-[11px] text-[#5d6c62]">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">Professor</th>
+                  <th className="px-4 py-2.5 font-semibold">Email</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">
+                    Subjects
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#edf1ee]">
+                {optionsLoading ? (
+                  <tr>
+                    <td
+                      colSpan={3}
+                      className="px-4 py-10 text-center text-[#87938a]"
+                    >
+                      Loading professors…
+                    </td>
+                  </tr>
+                ) : paginatedProfessors.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={3}
+                      className="px-4 py-10 text-center text-[#87938a]"
+                    >
+                      No professors match your search.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedProfessors.map((professor) => (
+                    <tr
+                      key={professor.id}
+                      onClick={() =>
+                        navigate(`/professor-allocation/${professor.id}`)
+                      }
+                      className="cursor-pointer align-middle text-[#39483e] transition-colors hover:bg-[#f6faf7]"
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar allocation={professor} />
+                          <span className="font-semibold text-[#17231a]">
+                            {professorName(professor)}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-[#5d6c62]">
+                        {professor.email}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#28633b] hover:bg-[#edf6ef]">
+                          View subjects
+                          <ChevronRight size={14} />
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <TablePagination
+            total={filteredProfessors.length}
+            page={currentProfessorPage}
+            pageSize={PROFESSOR_PAGE_SIZE}
+            onPageChange={setProfessorPage}
+            itemLabel="professors"
+          />
+        </Card>
+      ) : (
+        <Card className={`space-y-5 ${panelCls}`}>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-[16px] font-semibold text-[#17231a]">
+                Allocated subjects
+              </h2>
+              <span className="rounded-full bg-[#edf6ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#28633b]">
+                {allocations.total}
+              </span>
+            </div>
+            <div className="relative w-full lg:w-72">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8a968e]"
+              />
+              <input
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search course, section…"
+                className={`h-10 w-full rounded-xl border border-[#dfe7e1] bg-[#fafbfa] pl-10 pr-3 text-[13px] transition-colors placeholder:text-[#9aa59d] focus:border-[#3a7d4e] focus:bg-white ${focusRing}`}
+              />
+            </div>
+          </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <input
             value={filters.academic_year}
@@ -3425,21 +3667,23 @@ export default function ProfessorAllocation() {
                 <option key={item}>{item}</option>
               ))}
             </SelectFilter>
-            <SelectFilter
-              label="Professor"
-              value={filters.professor_id}
-              onChange={(value) => {
-                setFilters({ ...filters, professor_id: value });
-                setPage(1);
-              }}
-            >
-              <option value="">All professors</option>
-              {(options.professors ?? []).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.firstname} {item.lastname}
-                </option>
-              ))}
-            </SelectFilter>
+            {!professorId && (
+              <SelectFilter
+                label="Professor"
+                value={filters.professor_id}
+                onChange={(value) => {
+                  setFilters({ ...filters, professor_id: value });
+                  setPage(1);
+                }}
+              >
+                <option value="">All professors</option>
+                {(options.professors ?? []).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.firstname} {item.lastname}
+                  </option>
+                ))}
+              </SelectFilter>
+            )}
             <SelectFilter
               label="Class type"
               value={filters.class_type}
@@ -3503,11 +3747,10 @@ export default function ProfessorAllocation() {
         </div>
 
         <div className="hidden overflow-x-auto rounded-2xl border border-[#e3eae5] xl:block">
-          <table className="w-full min-w-[820px] text-left text-[12px]">
+          <table className="w-full min-w-[760px] text-left text-[12px]">
             <thead className="bg-[#f4f8f5] text-[11px] text-[#5d6c62]">
               <tr>
                 {[
-                  "Professor",
                   "Program / Course",
                   "Year / Section",
                   "Academic term",
@@ -3525,19 +3768,19 @@ export default function ProfessorAllocation() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={6}
                     className="px-3 py-10 text-center text-[#87938a]"
                   >
-                    Loading allocations…
+                    Loading allocated subjects…
                   </td>
                 </tr>
               ) : allocationItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={6}
                     className="px-3 py-10 text-center text-[#87938a]"
                   >
-                    No allocations match these filters.
+                    No allocated subjects match these filters.
                   </td>
                 </tr>
               ) : (
@@ -3547,26 +3790,13 @@ export default function ProfessorAllocation() {
                     className="align-middle text-[#39483e] transition-colors hover:bg-[#f6faf7]"
                   >
                     <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar allocation={allocation} />
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-[#17231a]">
-                            {professorName(allocation)}
-                          </p>
-                          <p className="truncate text-[11px] text-[#829087]">
-                            {allocation.professor_email}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
                       <p className="flex items-center gap-1.5 font-semibold text-[#17231a]">
                         {allocation.course_code}
                         <Chip>{allocation.program_code}</Chip>
                       </p>
                       <p
                         title={allocation.course_title}
-                        className="max-w-[220px] truncate text-[11px] text-[#5d6c62]"
+                        className="max-w-[260px] truncate text-[11px] text-[#5d6c62]"
                       >
                         {allocation.course_title}
                       </p>
@@ -3609,9 +3839,10 @@ export default function ProfessorAllocation() {
           page={allocations.page}
           pageSize={allocations.page_size}
           onPageChange={setPage}
-          itemLabel="allocations"
+          itemLabel="subjects"
         />
       </Card>
+      )}
       <Modal
         isOpen={Boolean(selectedImportRow)}
         onClose={() => setSelectedImportRowIndex(null)}

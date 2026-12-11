@@ -156,6 +156,7 @@ export const router = createBrowserRouter([
       { path: "announcements/new", Component: Announcements },
       { path: "curriculum", Component: Curriculum },
       { path: "professor-allocation", Component: ProfessorAllocation },
+      { path: "professor-allocation/:professorId", Component: ProfessorAllocation },
       { path: "professors", Component: Professors },
       {
         path: "professors/new",

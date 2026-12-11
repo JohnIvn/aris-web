@@ -16,6 +16,8 @@ type AdminAnnouncement = {
 
 function isNavItemActive(item: NavItem, pathname: string) {
   return pathname === item.path ||
+    (item.path === "/professor-allocation" &&
+      pathname.startsWith("/professor-allocation")) ||
     (item.path === "/announcements" &&
       (pathname === "/notifications" ||
         pathname.startsWith("/announcements") ||
@@ -411,11 +413,7 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
                     </p>
                     {section.items.map((item) => {
                       const active =
-                        location.pathname === item.path ||
-                        (item.path === "/announcements" &&
-                          (location.pathname === "/notifications" ||
-                            location.pathname.startsWith("/announcements") ||
-                            location.pathname.startsWith("/notifications")))
+                        isNavItemActive(item, location.pathname)
                       return (
                         <button
                           key={item.path}
