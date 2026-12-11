@@ -17,7 +17,8 @@ import {
   PageTitle,
   PrimaryButton,
   GhostButton,
-  SearchInput,
+  SortableTh,
+  TableFilterBar,
   Badge,
   Avatar,
   Tabs,
@@ -262,13 +263,56 @@ export default function Enroll() {
     return list.find((p) => p.id === selectedPersonnelId) || null;
   }, [enrollRole, selectedPersonnelId, professorsList, staffList]);
 
+  const [deptFilter, setDeptFilter] = useState("All");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "employee_id" | "dept" | "slot" | "created_at">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const deptOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of biometricsList) {
+      if (item.department?.trim()) set.add(item.department.trim());
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [biometricsList]);
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("desc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "created_at" ? "desc" : "asc");
+    }
+    setBioPage(1);
+  };
+
+  const hasActiveFilters =
+    activeTab !== "All" ||
+    deptFilter !== "All" ||
+    sortBy !== "default" ||
+    searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setActiveTab("All");
+    setDeptFilter("All");
+    setSortBy("default");
+    setSortDir("desc");
+    setSearchQuery("");
+    setBioPage(1);
+  };
+
   // Filtered enrolled biometrics for table
   const filteredBiometrics = useMemo(() => {
-    return biometricsList.filter((item) => {
+    const filtered = biometricsList.filter((item) => {
       // Role filter
       if (activeTab === "Professors" && item.user_type !== "professor")
         return false;
       if (activeTab === "Staff" && item.user_type !== "staff") return false;
+      if (deptFilter !== "All" && item.department?.trim() !== deptFilter)
+        return false;
 
       // Search filter
       if (searchQuery.trim()) {
@@ -289,7 +333,26 @@ export default function Enroll() {
 
       return true;
     });
-  }, [biometricsList, activeTab, searchQuery]);
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "employee_id":
+          return dir * a.employee_id.localeCompare(b.employee_id);
+        case "dept":
+          return dir * (a.department || "").localeCompare(b.department || "");
+        case "slot":
+          return dir * (Number(a.biometrics_id) - Number(b.biometrics_id));
+        case "created_at":
+          return dir * (Date.parse(a.created_at || "") - Date.parse(b.created_at || ""));
+        default:
+          return 0;
+      }
+    });
+  }, [biometricsList, activeTab, deptFilter, searchQuery, sortBy, sortDir]);
 
   const {
     page: bioPage,
@@ -591,30 +654,64 @@ export default function Enroll() {
       {/* Database Records Table Card */}
 
       <Card className="!p-0 overflow-hidden border border-[#e7ece8]">
-        {/* Table Filter & Search Header */}
-        <div className="p-3 sm:p-5 border-b border-[#edf0ed] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
-            <Tabs
-              tabs={["All", "Professors", "Staff"]}
-              value={activeTab}
-              onChange={(tab) => setActiveTab(tab as typeof activeTab)}
-            />
-
-            <span className="text-[12px] text-[#8fa394] whitespace-nowrap">
-              {filteredBiometrics.length}{" "}
-              {filteredBiometrics.length === 1 ? "record" : "records"}
-            </span>
-          </div>
-
-          <div className="w-full xl:w-64 xl:shrink-0">
-            <SearchInput
-              placeholder="Search by name, ID, or slot..."
-              value={searchQuery}
-              onChange={setSearchQuery}
-              className="w-full"
-            />
-          </div>
-        </div>
+        <TableFilterBar
+          primaryLeft={
+            <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
+              <Tabs
+                tabs={["All", "Professors", "Staff"]}
+                value={activeTab}
+                onChange={(tab) => { setActiveTab(tab as typeof activeTab); setBioPage(1); }}
+              />
+            </div>
+          }
+          search={{
+            value: searchQuery,
+            onChange: (v) => { setSearchQuery(v); setBioPage(1); },
+            placeholder: "Search by name, ID, or slot...",
+          }}
+          filters={
+            deptOptions.length > 0
+              ? [
+                  {
+                    label: "Department",
+                    value: deptFilter,
+                    onChange: (v: string) => { setDeptFilter(v); setBioPage(1); },
+                    options: [
+                      { label: "All Departments", value: "All" },
+                      ...deptOptions.map((d) => ({ label: d, value: d })),
+                    ],
+                  },
+                ]
+              : []
+          }
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("desc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+              setBioPage(1);
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Enrolled (Newest)", value: "created_at:desc" },
+              { label: "Enrolled (Oldest)", value: "created_at:asc" },
+              { label: "Name (A–Z)", value: "name:asc" },
+              { label: "Name (Z–A)", value: "name:desc" },
+              { label: "Slot ID (Lowest)", value: "slot:asc" },
+              { label: "Slot ID (Highest)", value: "slot:desc" },
+              { label: "Employee ID (A–Z)", value: "employee_id:asc" },
+            ],
+          }}
+          countText={`${filteredBiometrics.length} of ${biometricsList.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
 
         {/* Mobile & Tablet Content */}
         <div className="xl:hidden divide-y divide-[#edf0ed]">
@@ -799,24 +896,44 @@ export default function Enroll() {
           <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-left">
             <thead>
               <tr className="bg-[#f8faf8] text-[10px] font-semibold uppercase tracking-wider text-[#7a8c80]">
-                <th className="px-5 py-3 border-b border-[#edf0ed]">
-                  Personnel
-                </th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">
-                  Employee ID
-                </th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">
-                  Role / Department
-                </th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">
-                  Hardware Slot
-                </th>
+                <SortableTh
+                  label="Personnel"
+                  active={sortBy === "name"}
+                  dir={sortDir}
+                  onClick={() => handleSort("name")}
+                  className="px-5 py-3 border-b border-[#edf0ed]"
+                />
+                <SortableTh
+                  label="Employee ID"
+                  active={sortBy === "employee_id"}
+                  dir={sortDir}
+                  onClick={() => handleSort("employee_id")}
+                  className="px-4 py-3 border-b border-[#edf0ed]"
+                />
+                <SortableTh
+                  label="Role / Department"
+                  active={sortBy === "dept"}
+                  dir={sortDir}
+                  onClick={() => handleSort("dept")}
+                  className="px-4 py-3 border-b border-[#edf0ed]"
+                />
+                <SortableTh
+                  label="Hardware Slot"
+                  active={sortBy === "slot"}
+                  dir={sortDir}
+                  onClick={() => handleSort("slot")}
+                  className="px-4 py-3 border-b border-[#edf0ed]"
+                />
                 <th className="px-4 py-3 border-b border-[#edf0ed]">
                   Biometric Hash
                 </th>
-                <th className="px-4 py-3 border-b border-[#edf0ed]">
-                  Enrolled Date
-                </th>
+                <SortableTh
+                  label="Enrolled Date"
+                  active={sortBy === "created_at"}
+                  dir={sortDir}
+                  onClick={() => handleSort("created_at")}
+                  className="px-4 py-3 border-b border-[#edf0ed]"
+                />
                 <th className="px-4 py-3 border-b border-[#edf0ed]">Status</th>
                 <th className="px-5 py-3 border-b border-[#edf0ed] text-right">
                   Actions

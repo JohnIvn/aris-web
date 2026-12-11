@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useResource } from "@/hooks/useResource";
 import { apiClient } from "@/services/apiClient";
 import { saveResource } from "@/services/dataSource";
@@ -7,13 +7,13 @@ import {
   PageTitle,
   PrimaryButton,
   GhostButton,
-  SearchInput,
   Badge,
   Tabs,
   Toggle,
   Modal,
   StatCard,
   StatGrid,
+  TableFilterBar,
   usePagination,
   TablePagination,
 } from "@/components/ui";
@@ -518,13 +518,34 @@ export default function Database() {
     }, 1200);
   };
 
-  const filteredBackups = backupsList.filter((b) => {
-    const matchesSearch =
-      b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      b.id.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesType = filterType === "All" || b.type.includes(filterType);
-    return matchesSearch && matchesType;
-  });
+  const [sortBy, setSortBy] = useState<"default" | "name" | "type" | "size" | "created">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const filteredBackups = useMemo(() => {
+    const filtered = backupsList.filter((b) => {
+      const matchesSearch =
+        b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        b.id.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesType = filterType === "All" || b.type.includes(filterType);
+      return matchesSearch && matchesType;
+    });
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "type":
+          return dir * a.type.localeCompare(b.type);
+        case "size":
+          return dir * a.size.localeCompare(b.size);
+        case "created":
+          return dir * a.date.localeCompare(b.date);
+        default:
+          return 0;
+      }
+    });
+  }, [backupsList, searchQuery, filterType, sortBy, sortDir]);
 
   const {
     page: backupPage,
@@ -782,34 +803,77 @@ export default function Database() {
 
       {/* Main Tabs Container */}
       <Card className="min-w-0 overflow-hidden p-0">
-        <div
-          className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center lg:justify-between lg:p-4"
-          style={{ borderColor: "#eef1ef" }}
-        >
-          <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
-            <Tabs tabs={tabs} value={activeTab} onChange={setActiveTab} />
-          </div>
-          {activeTab === "Backups & Snapshots" && (
-            <div className="flex w-full items-center gap-2 lg:w-auto">
-              <SearchInput
-                placeholder="Search snapshots"
-                value={searchQuery}
-                onChange={setSearchQuery}
-                className="min-w-0 flex-1 lg:w-60 lg:flex-none"
-              />
-              <label className="sr-only" htmlFor="backup-type-filter">Filter backup type</label>
-              <select
-                id="backup-type-filter"
-                value={filterType}
-                onChange={(event) => setFilterType(event.target.value)}
-                className="h-9 flex-shrink-0 rounded-xl border bg-white px-3 text-[12px] text-[#3d4a41]"
-                style={{ borderColor: "#e2e8e4" }}
-              >
-                {["All", "Automated", "Manual"].map((filter) => <option key={filter} value={filter}>{filter}</option>)}
-              </select>
+        <TableFilterBar
+          primaryLeft={
+            <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+              <Tabs tabs={tabs} value={activeTab} onChange={setActiveTab} />
             </div>
-          )}
-        </div>
+          }
+          search={
+            activeTab === "Backups & Snapshots"
+              ? {
+                  value: searchQuery,
+                  onChange: setSearchQuery,
+                  placeholder: "Search snapshots...",
+                }
+              : undefined
+          }
+          filters={
+            activeTab === "Backups & Snapshots"
+              ? [
+                  {
+                    label: "Type",
+                    value: filterType,
+                    onChange: setFilterType,
+                    options: ["All", "Automated", "Manual"].map((filter) => ({
+                      label: filter === "All" ? "All Types" : filter,
+                      value: filter,
+                    })),
+                  },
+                ]
+              : []
+          }
+          sort={
+            activeTab === "Backups & Snapshots"
+              ? {
+                  value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+                  onChange: (val) => {
+                    if (val === "default") {
+                      setSortBy("default");
+                      setSortDir("desc");
+                    } else {
+                      const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                      setSortBy(f);
+                      setSortDir(d);
+                    }
+                  },
+                  options: [
+                    { label: "Default Order", value: "default" },
+                    { label: "Created (Newest)", value: "created:desc" },
+                    { label: "Created (Oldest)", value: "created:asc" },
+                    { label: "Name (A–Z)", value: "name:asc" },
+                    { label: "Type (A–Z)", value: "type:asc" },
+                    { label: "Size", value: "size:desc" },
+                  ],
+                }
+              : undefined
+          }
+          countText={
+            activeTab === "Backups & Snapshots"
+              ? `${filteredBackups.length} of ${backupsList.length}`
+              : undefined
+          }
+          hasActiveFilters={
+            activeTab === "Backups & Snapshots" &&
+            (filterType !== "All" || sortBy !== "default" || searchQuery.trim().length > 0)
+          }
+          onReset={() => {
+            setFilterType("All");
+            setSortBy("default");
+            setSortDir("desc");
+            setSearchQuery("");
+          }}
+        />
 
         {/* Tab 1: Backups & Snapshots */}
         {activeTab === "Backups & Snapshots" && (

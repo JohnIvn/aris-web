@@ -1,6 +1,7 @@
 import {
   useState,
   useEffect,
+  useMemo,
   useRef,
   useCallback,
   type ReactNode,
@@ -20,12 +21,13 @@ import {
   PageTitle,
   PrimaryButton,
   GhostButton,
-  SearchInput,
   Badge,
   Avatar,
   Tabs,
   StatCard,
   StatGrid,
+  SortableTh,
+  TableFilterBar,
   Modal,
   usePagination,
   TablePagination,
@@ -329,18 +331,24 @@ function DataTable<T>({
   onRowClick,
   mobileMeta,
   emptyText,
+  sortBy,
+  sortDir,
+  onSort,
 }: {
   rows: T[];
   getKey: (row: T) => string;
   primaryHeader: string;
   renderPrimary: (row: T, index: number) => ReactNode;
-  columns: TableColumn<T>[];
+  columns: (TableColumn<T> & { sortKey?: string })[];
   getMenu: (row: T) => MenuItem[];
   menuLabel: (row: T) => string;
   rowLabel: (row: T) => string;
   onRowClick: (row: T) => void;
   mobileMeta?: (row: T) => ReactNode;
   emptyText: string;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
+  onSort?: (key: string) => void;
 }) {
   const { page, setPage, pageSize, pageItems, pageStart, total } = usePagination(rows, 10);
 
@@ -363,19 +371,40 @@ function DataTable<T>({
           <thead>
             <tr
               className="text-[11px] font-semibold uppercase tracking-wide"
-              style={{ color: "#b6c3ba", background: "#fafbfa" }}
+              style={{ color: "#8fa394", background: "#fafbfa" }}
             >
-              <th className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">
-                {primaryHeader}
-              </th>
-              {columns.map((c) => (
-                <th
-                  key={c.header}
-                  className="whitespace-nowrap px-4 py-2.5 font-semibold"
-                >
-                  {c.header}
+              {onSort && sortDir ? (
+                <SortableTh
+                  label={primaryHeader}
+                  active={sortBy === "name"}
+                  dir={sortDir}
+                  onClick={() => onSort("name")}
+                  className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold"
+                />
+              ) : (
+                <th className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">
+                  {primaryHeader}
                 </th>
-              ))}
+              )}
+              {columns.map((c) =>
+                onSort && sortDir && c.sortKey ? (
+                  <SortableTh
+                    key={c.header}
+                    label={c.header}
+                    active={sortBy === c.sortKey}
+                    dir={sortDir}
+                    onClick={() => onSort(c.sortKey!)}
+                    className="whitespace-nowrap px-4 py-2.5 font-semibold"
+                  />
+                ) : (
+                  <th
+                    key={c.header}
+                    className="whitespace-nowrap px-4 py-2.5 font-semibold"
+                  >
+                    {c.header}
+                  </th>
+                ),
+              )}
               <th className="whitespace-nowrap py-2.5 pl-4 pr-5 text-right font-semibold">
                 Action
               </th>
@@ -463,6 +492,9 @@ export default function Staff() {
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
+  const [deptFilter, setDeptFilter] = useState("All departments");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "role" | "dept" | "email" | "status">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [selected, setSelected] = useState<StaffMember | null>(null);
   const [modalMode, setModalMode] = useState<"view" | "edit">("view");
   const [pendingStatus, setPendingStatus] = useState<StaffMember | null>(null);
@@ -529,16 +561,69 @@ export default function Staff() {
       ? [selected.dept, ...departments]
       : departments;
 
-  const rows = staff.filter((person) => {
-    const matchesRole = tab === "All" || person.role === tab;
-    const matchesStatus =
-      statusFilter === "All statuses" || person.status === statusFilter;
-    const matchesSearch =
-      `${person.name} ${person.email} ${person.id} ${person.role} ${person.dept}`
-        .toLowerCase()
-        .includes(search.toLowerCase());
-    return matchesRole && matchesStatus && matchesSearch;
-  });
+  const handleSort = (key: string) => {
+    const field = key as Exclude<typeof sortBy, "default">;
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("asc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir("asc");
+    }
+  };
+
+  const hasActiveFilters =
+    tab !== "All" ||
+    statusFilter !== "All statuses" ||
+    deptFilter !== "All departments" ||
+    sortBy !== "default" ||
+    search.trim().length > 0;
+
+  const resetFilters = () => {
+    setTab("All");
+    setStatusFilter("All statuses");
+    setDeptFilter("All departments");
+    setSortBy("default");
+    setSortDir("asc");
+    setSearch("");
+  };
+
+  const rows = useMemo(() => {
+    const filtered = staff.filter((person) => {
+      const matchesRole = tab === "All" || person.role === tab;
+      const matchesStatus =
+        statusFilter === "All statuses" || person.status === statusFilter;
+      const matchesDept =
+        deptFilter === "All departments" || person.dept === deptFilter;
+      const matchesSearch =
+        `${person.name} ${person.email} ${person.id} ${person.role} ${person.dept}`
+          .toLowerCase()
+          .includes(search.toLowerCase());
+      return matchesRole && matchesStatus && matchesDept && matchesSearch;
+    });
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "role":
+          return dir * a.role.localeCompare(b.role);
+        case "dept":
+          return dir * (a.dept || "").localeCompare(b.dept || "");
+        case "email":
+          return dir * a.email.localeCompare(b.email);
+        case "status":
+          return dir * a.status.localeCompare(b.status);
+        default:
+          return 0;
+      }
+    });
+  }, [staff, tab, statusFilter, deptFilter, search, sortBy, sortDir]);
 
   const getStaffModalData = (
     s: StaffMember | null,
@@ -771,9 +856,10 @@ export default function Staff() {
 
   type Row = (typeof staff)[number];
 
-  const columns: TableColumn<Row>[] = [
+  const columns: (TableColumn<Row> & { sortKey?: string })[] = [
     {
       header: "Role",
+      sortKey: "role",
       cell: (s) => (
         <span className="flex items-center gap-2">
           <span
@@ -784,9 +870,10 @@ export default function Staff() {
         </span>
       ),
     },
-    { header: "Department", maxWidth: 220, minWidth: 140, cell: (s) => s.dept },
+    { header: "Department", sortKey: "dept", maxWidth: 220, minWidth: 140, cell: (s) => s.dept },
     {
       header: "Contact",
+      sortKey: "email",
       maxWidth: 280,
       minWidth: 180,
       cell: (s) => (
@@ -798,6 +885,7 @@ export default function Staff() {
     },
     {
       header: "Status",
+      sortKey: "status",
       cell: (s) => (
         <Badge tone={staffStatusTone[s.status]} dot>
           {s.status}
@@ -1076,42 +1164,71 @@ export default function Staff() {
       </StatGrid>
 
       <Card className="min-w-0 overflow-hidden p-0">
-        <div
-          className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center lg:justify-between lg:p-4"
-          style={{ borderColor: "#eef1ef" }}
-        >
-          <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
-            <Tabs tabs={tabs} value={tab} onChange={setTab} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-            <SearchInput
-              placeholder="Search staff or ID"
-              value={search}
-              onChange={setSearch}
-              className="w-full lg:w-60"
-            />
-            <label className="sr-only" htmlFor="staff-status-filter">
-              Filter by status
-            </label>
-            <select
-              id="staff-status-filter"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-9 w-full rounded-xl border bg-white px-3 text-[12px] text-[#3d4a41] sm:max-w-44"
-              style={{ borderColor: "#e2e8e4" }}
-            >
-              {["All statuses", "Active", "On Leave"].map((status) => (
-                <option key={status}>{status}</option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <TableFilterBar
+          primaryLeft={
+            <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+              <Tabs tabs={tabs} value={tab} onChange={setTab} />
+            </div>
+          }
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: "Search staff, email, or ID...",
+          }}
+          filters={[
+            {
+              label: "Status",
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: ["All statuses", "Active", "On Leave"].map((status) => ({
+                label: status,
+                value: status,
+              })),
+            },
+            {
+              label: "Department",
+              value: deptFilter,
+              onChange: setDeptFilter,
+              options: [
+                { label: "All departments", value: "All departments" },
+                ...departments.map((d) => ({ label: d, value: d })),
+              ],
+            },
+          ]}
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("asc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Name (A–Z)", value: "name:asc" },
+              { label: "Name (Z–A)", value: "name:desc" },
+              { label: "Role (A–Z)", value: "role:asc" },
+              { label: "Department (A–Z)", value: "dept:asc" },
+              { label: "Status (A–Z)", value: "status:asc" },
+            ],
+          }}
+          countText={`${rows.length} of ${staff.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
 
         <DataTable<Row>
           rows={rows}
           getKey={(s) => s.id || s.email}
           primaryHeader="Name"
           columns={columns}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSort={handleSort}
           emptyText="No staff found matching your criteria."
           onRowClick={(s) => {
             setSelected(s);

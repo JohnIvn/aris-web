@@ -25,7 +25,8 @@ import {
   PageTitle,
   PrimaryButton,
   GhostButton,
-  SearchInput,
+  SortableTh,
+  TableFilterBar,
   Badge,
   Avatar,
   Tabs,
@@ -497,6 +498,9 @@ function DataTable<T extends { id: string }>({
   onRowClick,
   mobileMeta,
   emptyText,
+  sortBy,
+  sortDir,
+  onSort,
 }: {
   rows: T[];
   primaryHeader: string;
@@ -508,6 +512,9 @@ function DataTable<T extends { id: string }>({
   onRowClick: (row: T) => void;
   mobileMeta?: (row: T) => ReactNode;
   emptyText: string;
+  sortBy?: "default" | "name";
+  sortDir?: "asc" | "desc";
+  onSort?: (field: "name") => void;
 }) {
   const { ref: scrollRef, dragging, handlers } = useDragScroll<HTMLDivElement>();
   const { page, setPage, pageSize, pageItems, pageStart, total } = usePagination(rows, 10);
@@ -540,10 +547,20 @@ function DataTable<T extends { id: string }>({
           <thead>
             <tr
               className="text-[11px] font-semibold uppercase tracking-wide"
-              style={{ color: "#b6c3ba", background: "#fafbfa" }}
+              style={{ color: "#8fa394", background: "#fafbfa" }}
             >
               {/* FIX: removed `w-full` here (it caused the huge column gaps) */}
-              <th className="min-w-[260px] whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">{primaryHeader}</th>
+              {onSort && sortDir ? (
+                <SortableTh
+                  label={primaryHeader}
+                  active={sortBy === "name"}
+                  dir={sortDir}
+                  onClick={() => onSort("name")}
+                  className="min-w-[260px] whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold"
+                />
+              ) : (
+                <th className="min-w-[260px] whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">{primaryHeader}</th>
+              )}
               {columns.map((c) => (
                 <th key={c.header} className="whitespace-nowrap px-4 py-2.5 font-semibold">
                   {c.header}
@@ -1423,36 +1440,76 @@ export default function Curriculum() {
     }
   };
 
+  const [sortBy, setSortBy] = useState<"default" | "name">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [deptFilter, setDeptFilter] = useState("All");
+
+  const handleSortName = () => {
+    if (sortBy === "name") {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("asc");
+      }
+    } else {
+      setSortBy("name");
+      setSortDir("asc");
+    }
+  };
+
+  const sortList = <T,>(list: T[], getName: (x: T) => string): T[] => {
+    if (sortBy !== "name") return list;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => dir * getName(a).localeCompare(getName(b)));
+  };
+
   // Filter items
-  const filteredColleges = overview.colleges.filter((c) => {
-    const matchesTab = tab === "All" || (tab === "Active" ? c.is_active : !c.is_active);
-    const matchesSearch = `${c.code} ${c.name} ${c.description || ""}`.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
+  const filteredColleges = sortList(
+    overview.colleges.filter((c) => {
+      const matchesTab = tab === "All" || (tab === "Active" ? c.is_active : !c.is_active);
+      const matchesSearch = `${c.code} ${c.name} ${c.description || ""}`.toLowerCase().includes(search.toLowerCase());
+      return matchesTab && matchesSearch;
+    }),
+    (c) => c.name,
+  );
 
-  const filteredDepartments = overview.departments.filter((d) => {
-    const matchesTab = tab === "All" || (tab === "Active" ? d.is_active : !d.is_active);
-    const matchesSearch = `${d.code} ${d.name} ${d.college_name || ""} ${d.description || ""}`.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
+  const filteredDepartments = sortList(
+    overview.departments.filter((d) => {
+      const matchesTab = tab === "All" || (tab === "Active" ? d.is_active : !d.is_active);
+      const matchesSearch = `${d.code} ${d.name} ${d.college_name || ""} ${d.description || ""}`.toLowerCase().includes(search.toLowerCase());
+      return matchesTab && matchesSearch;
+    }),
+    (d) => d.name,
+  );
 
-  const filteredPrograms = overview.programs.filter((p) => {
-    const matchesTab = tab === "All" || (tab === "Active" ? p.is_active : !p.is_active);
-    const matchesSearch = `${p.code} ${p.name} ${p.department_name || ""} ${p.college_name || ""} ${p.description || ""}`.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
+  const filteredPrograms = sortList(
+    overview.programs.filter((p) => {
+      const matchesTab = tab === "All" || (tab === "Active" ? p.is_active : !p.is_active);
+      const matchesDept = deptFilter === "All" || (p.department_name || "") === deptFilter;
+      const matchesSearch = `${p.code} ${p.name} ${p.department_name || ""} ${p.college_name || ""} ${p.description || ""}`.toLowerCase().includes(search.toLowerCase());
+      return matchesTab && matchesDept && matchesSearch;
+    }),
+    (p) => p.name,
+  );
 
-  const filteredRanks = overview.ranks.filter((r) => {
-    const matchesTab = tab === "All" || (tab === "Active" ? r.is_active : !r.is_active);
-    const matchesSearch = `${r.code || ""} ${r.name} ${r.description || ""}`.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
+  const filteredRanks = sortList(
+    overview.ranks.filter((r) => {
+      const matchesTab = tab === "All" || (tab === "Active" ? r.is_active : !r.is_active);
+      const matchesSearch = `${r.code || ""} ${r.name} ${r.description || ""}`.toLowerCase().includes(search.toLowerCase());
+      return matchesTab && matchesSearch;
+    }),
+    (r) => r.name,
+  );
 
-  const filteredCourses = overview.courses.filter((c) => {
-    const matchesTab = tab === "All" || (tab === "Active" ? c.is_active : !c.is_active);
-    const matchesSearch = `${c.code} ${c.title} ${c.department_name || ""} ${c.description || ""}`.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
+  const filteredCourses = sortList(
+    overview.courses.filter((c) => {
+      const matchesTab = tab === "All" || (tab === "Active" ? c.is_active : !c.is_active);
+      const matchesDept = deptFilter === "All" || (c.department_name || "") === deptFilter;
+      const matchesSearch = `${c.code} ${c.title} ${c.department_name || ""} ${c.description || ""}`.toLowerCase().includes(search.toLowerCase());
+      return matchesTab && matchesDept && matchesSearch;
+    }),
+    (c) => c.title,
+  );
 
   // Chart datasets: College Capacity shows Departments and Assigned Programs
   const collegeChartData = useMemo(() => {
@@ -1851,38 +1908,81 @@ export default function Curriculum() {
 
       {/* --- TABLE CARD --- */}
       <Card className="min-w-0 overflow-hidden p-0">
-        <div
-          className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center lg:justify-between lg:p-4"
-          style={{ borderColor: "#eef1ef" }}
-        >
-          <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-            <div className="min-w-0 max-w-full overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
-              <Tabs
-                tabs={categoryTabs}
-                value={activeTab}
-                onChange={(v) => {
-                  setActiveTab(v as "Colleges" | "Departments" | "Programs" | "Academic Ranks" | "Courses");
-                  setSearch("");
-                }}
-              />
-            </div>
-            <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
-              <Tabs tabs={statusTabs} value={tab} onChange={(v) => setTab(v as "All" | "Active" | "Deactivated")} />
-            </div>
-          </div>
-          <SearchInput
-            placeholder={`Search ${activeTab.toLowerCase()}`}
-            value={search}
-            onChange={setSearch}
-            className="w-full lg:w-60"
-          />
-        </div>
+        <TableFilterBar
+          primaryLeft={
+            <>
+              <div className="min-w-0 max-w-full overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+                <Tabs
+                  tabs={categoryTabs}
+                  value={activeTab}
+                  onChange={(v) => {
+                    setActiveTab(v as "Colleges" | "Departments" | "Programs" | "Academic Ranks" | "Courses");
+                    setSearch("");
+                    setDeptFilter("All");
+                  }}
+                />
+              </div>
+              <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
+                <Tabs tabs={statusTabs} value={tab} onChange={(v) => setTab(v as "All" | "Active" | "Deactivated")} />
+              </div>
+            </>
+          }
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: `Search ${activeTab.toLowerCase()}...`,
+          }}
+          filters={
+            (activeTab === "Programs" || activeTab === "Courses") && overview.departments.length > 0
+              ? [
+                  {
+                    label: "Department",
+                    value: deptFilter,
+                    onChange: setDeptFilter,
+                    options: [
+                      { label: "All Departments", value: "All" },
+                      ...overview.departments.map((d) => ({ label: d.name, value: d.name })),
+                    ],
+                  },
+                ]
+              : []
+          }
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("asc");
+              } else {
+                const [, d] = val.split(":") as [string, "asc" | "desc"];
+                setSortBy("name");
+                setSortDir(d);
+              }
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Name / Title (A–Z)", value: "name:asc" },
+              { label: "Name / Title (Z–A)", value: "name:desc" },
+            ],
+          }}
+          hasActiveFilters={tab !== "All" || deptFilter !== "All" || sortBy !== "default" || search.trim().length > 0}
+          onReset={() => {
+            setTab("All");
+            setDeptFilter("All");
+            setSortBy("default");
+            setSortDir("asc");
+            setSearch("");
+          }}
+        />
 
         {/* --- COLLEGES --- */}
         {activeTab === "Colleges" && (
           <DataTable<College>
             rows={filteredColleges}
             primaryHeader="College Title"
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSort={handleSortName}
             columns={collegeColumns}
             emptyText="No colleges found matching your criteria."
             onRowClick={setViewCollegePrograms}
@@ -1919,6 +2019,9 @@ export default function Curriculum() {
           <DataTable<Department>
             rows={filteredDepartments}
             primaryHeader="Department"
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSort={handleSortName}
             columns={deptColumns}
             emptyText="No departments found matching your criteria."
             onRowClick={setViewDeptPrograms}
@@ -1958,6 +2061,9 @@ export default function Curriculum() {
           <DataTable<Program>
             rows={filteredPrograms}
             primaryHeader="Program Degree"
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSort={handleSortName}
             columns={programColumns}
             emptyText="No programs found matching your criteria."
             onRowClick={() => {}}
@@ -1992,6 +2098,9 @@ export default function Curriculum() {
           <DataTable<AcademicRank>
             rows={filteredRanks}
             primaryHeader="Rank Title"
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSort={handleSortName}
             columns={rankColumns}
             emptyText="No academic ranks found matching your criteria."
             onRowClick={setViewRankMembers}
@@ -2028,6 +2137,9 @@ export default function Curriculum() {
           <DataTable<Course>
             rows={filteredCourses}
             primaryHeader="Course Title"
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSort={handleSortName}
             columns={courseColumns}
             emptyText="No courses found matching your criteria."
             onRowClick={setViewCourseMembers}

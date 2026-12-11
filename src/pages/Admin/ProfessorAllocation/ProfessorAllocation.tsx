@@ -32,6 +32,7 @@ import {
   Modal,
   PageTitle,
   PrimaryButton,
+  SortableTh,
   TablePagination,
 } from "@/components/ui";
 import {
@@ -2066,9 +2067,45 @@ export default function ProfessorAllocation() {
   );
   const liveScheduleMessages = liveErrors.schedules ?? [];
   const scheduleTimeOptions = timeChoices(options.allocation_config);
-  const allocationItems = Array.isArray(allocations.items)
-    ? allocations.items
-    : [];
+  const [allocSortBy, setAllocSortBy] = useState<"default" | "course" | "year_section" | "term" | "class_type">("default");
+  const [allocSortDir, setAllocSortDir] = useState<"asc" | "desc">("asc");
+  const handleAllocSort = (field: Exclude<typeof allocSortBy, "default">) => {
+    if (allocSortBy === field) {
+      if (allocSortDir === "asc") setAllocSortDir("desc");
+      else {
+        setAllocSortBy("default");
+        setAllocSortDir("asc");
+      }
+    } else {
+      setAllocSortBy(field);
+      setAllocSortDir("asc");
+    }
+  };
+  const allocationItems = useMemo(() => {
+    const base = Array.isArray(allocations.items) ? allocations.items : [];
+    if (allocSortBy === "default") return base;
+    const dir = allocSortDir === "asc" ? 1 : -1;
+    return [...base].sort((a, b) => {
+      switch (allocSortBy) {
+        case "course":
+          return dir * (a.course_code || "").localeCompare(b.course_code || "");
+        case "year_section":
+          return (
+            dir *
+            `${a.year_level}-${a.section}`.localeCompare(`${b.year_level}-${b.section}`)
+          );
+        case "term":
+          return (
+            dir *
+            `${a.academic_year}-${a.semester}`.localeCompare(`${b.academic_year}-${b.semester}`)
+          );
+        case "class_type":
+          return dir * (a.class_type || "").localeCompare(b.class_type || "");
+        default:
+          return 0;
+      }
+    });
+  }, [allocations.items, allocSortBy, allocSortDir]);
   const roomScheduleItems = Array.isArray(roomScheduleRows)
     ? roomScheduleRows
     : [];
@@ -2223,17 +2260,45 @@ export default function ProfessorAllocation() {
         : null,
     [options.professors, professorId],
   );
+  const [profSortBy, setProfSortBy] = useState<"default" | "name" | "email">("default");
+  const [profSortDir, setProfSortDir] = useState<"asc" | "desc">("asc");
+  const handleProfSort = (field: Exclude<typeof profSortBy, "default">) => {
+    if (profSortBy === field) {
+      if (profSortDir === "asc") setProfSortDir("desc");
+      else {
+        setProfSortBy("default");
+        setProfSortDir("asc");
+      }
+    } else {
+      setProfSortBy(field);
+      setProfSortDir("asc");
+    }
+    setProfessorPage(1);
+  };
   const filteredProfessors = useMemo(() => {
     const term = professorSearch.trim().toLowerCase();
-    if (!term) return options.professors;
-    return options.professors.filter((item) => {
-      const fullName = professorName(item).toLowerCase();
-      return (
-        fullName.includes(term) ||
-        item.email.toLowerCase().includes(term)
-      );
+    const filtered = !term
+      ? options.professors
+      : options.professors.filter((item) => {
+          const fullName = professorName(item).toLowerCase();
+          return (
+            fullName.includes(term) ||
+            item.email.toLowerCase().includes(term)
+          );
+        });
+    if (profSortBy === "default") return filtered;
+    const dir = profSortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (profSortBy) {
+        case "name":
+          return dir * professorName(a).localeCompare(professorName(b));
+        case "email":
+          return dir * a.email.localeCompare(b.email);
+        default:
+          return 0;
+      }
     });
-  }, [options.professors, professorSearch]);
+  }, [options.professors, professorSearch, profSortBy, profSortDir]);
   const PROFESSOR_PAGE_SIZE = 10;
   const professorPageCount = Math.max(
     1,
@@ -3473,11 +3538,9 @@ export default function ProfessorAllocation() {
             <table className="w-full min-w-[640px] text-left text-[12px]">
               <thead className="bg-[#f4f8f5] text-[11px] text-[#5d6c62]">
                 <tr>
-                  <th className="px-4 py-2.5 font-semibold">Professor</th>
-                  <th className="px-4 py-2.5 font-semibold">Email</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">
-                    Subjects
-                  </th>
+                  <SortableTh label="Professor" active={profSortBy === "name"} dir={profSortDir} onClick={() => handleProfSort("name")} className="px-4 py-2.5 font-semibold" />
+                  <SortableTh label="Email" active={profSortBy === "email"} dir={profSortDir} onClick={() => handleProfSort("email")} className="px-4 py-2.5 font-semibold" />
+                  <th className="px-4 py-2.5 text-right font-semibold">Subjects</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#edf1ee]">
@@ -3750,18 +3813,12 @@ export default function ProfessorAllocation() {
           <table className="w-full min-w-[760px] text-left text-[12px]">
             <thead className="bg-[#f4f8f5] text-[11px] text-[#5d6c62]">
               <tr>
-                {[
-                  "Program / Course",
-                  "Year / Section",
-                  "Academic term",
-                  "Class type",
-                  "Schedule",
-                  "Actions",
-                ].map((heading) => (
-                  <th key={heading} className="px-3 py-2.5 font-semibold">
-                    {heading}
-                  </th>
-                ))}
+                <SortableTh label="Program / Course" active={allocSortBy === "course"} dir={allocSortDir} onClick={() => handleAllocSort("course")} className="px-3 py-2.5 font-semibold" />
+                <SortableTh label="Year / Section" active={allocSortBy === "year_section"} dir={allocSortDir} onClick={() => handleAllocSort("year_section")} className="px-3 py-2.5 font-semibold" />
+                <SortableTh label="Academic term" active={allocSortBy === "term"} dir={allocSortDir} onClick={() => handleAllocSort("term")} className="px-3 py-2.5 font-semibold" />
+                <SortableTh label="Class type" active={allocSortBy === "class_type"} dir={allocSortDir} onClick={() => handleAllocSort("class_type")} className="px-3 py-2.5 font-semibold" />
+                <th className="px-3 py-2.5 font-semibold">Schedule</th>
+                <th className="px-3 py-2.5 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf1ee]">

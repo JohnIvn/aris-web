@@ -4,12 +4,13 @@ import {
   PageTitle,
   GhostButton,
   PrimaryButton,
-  SearchInput,
+  SortableHeaderButton,
   Badge,
   Tabs,
   Modal,
   StatCard,
   StatGrid,
+  TableFilterBar,
   usePagination,
   TablePagination,
 } from "@/components/ui";
@@ -171,8 +172,30 @@ export default function SoftwareMonitoring() {
     summary?.servicesUp || `${healthyCount} / ${Math.max(serviceData.length, 1)}`;
 
   // Filtered rows for each tab
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "metric1" | "metric2" | "metric3" | "status">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("asc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir("asc");
+    }
+  };
+
+  const parseMetricNum = (v: string) => Number(String(v || 0).replace(/[^0-9.-]/g, "")) || 0;
+
   const endpointRows = useMemo(() => {
-    return endpointData.filter((item) => {
+    const getEndpointStatus = (item: EndpointItem) =>
+      item.highErr ? "Down" : item.highP95 ? "Degraded" : "Healthy";
+    const filtered = endpointData.filter((item) => {
+      if (statusFilter !== "All" && getEndpointStatus(item) !== statusFilter) return false;
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
       return (
@@ -181,10 +204,29 @@ export default function SoftwareMonitoring() {
         item.p95.toLowerCase().includes(q)
       );
     });
-  }, [endpointData, searchQuery]);
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.path.localeCompare(b.path);
+        case "metric1":
+          return dir * (a.reqSec - b.reqSec);
+        case "metric2":
+          return dir * (parseMetricNum(a.p95) - parseMetricNum(b.p95));
+        case "metric3":
+          return dir * (parseMetricNum(a.err) - parseMetricNum(b.err));
+        case "status":
+          return dir * getEndpointStatus(a).localeCompare(getEndpointStatus(b));
+        default:
+          return 0;
+      }
+    });
+  }, [endpointData, searchQuery, statusFilter, sortBy, sortDir]);
 
   const serviceRows = useMemo(() => {
-    return serviceData.filter((item) => {
+    const filtered = serviceData.filter((item) => {
+      if (statusFilter !== "All" && item.status !== statusFilter) return false;
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
       return (
@@ -193,7 +235,25 @@ export default function SoftwareMonitoring() {
         item.status.toLowerCase().includes(q)
       );
     });
-  }, [serviceData, searchQuery]);
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "metric1":
+          return dir * (parseMetricNum(a.latency) - parseMetricNum(b.latency));
+        case "metric2":
+          return dir * (parseMetricNum(a.uptime) - parseMetricNum(b.uptime));
+        case "metric3":
+          return dir * a.version.localeCompare(b.version);
+        case "status":
+          return dir * a.status.localeCompare(b.status);
+        default:
+          return 0;
+      }
+    });
+  }, [serviceData, searchQuery, statusFilter, sortBy, sortDir]);
 
   const {
     page: endpointPage,
@@ -870,38 +930,97 @@ export default function SoftwareMonitoring() {
       </div>
 
       {/* Main Table Card matching System Logs Table Format */}
-      <Card className="p-0 overflow-x-auto">
-        <div
-          className="flex items-center justify-between p-4 border-b flex-wrap gap-3"
-          style={{ borderColor: "#eef1ef" }}
-        >
-          <Tabs tabs={tabs} value={tab} onChange={setTab} />
-          <div className="flex gap-2 items-center">
-            <SearchInput
-              placeholder={
-                tab === "Top Endpoints"
-                  ? "Search endpoints by path or method..."
-                  : "Search services by name or status..."
-              }
-              value={searchQuery}
-              onChange={setSearchQuery}
-              className="w-64"
+      <Card className="p-0 overflow-hidden">
+        <TableFilterBar
+          primaryLeft={
+            <Tabs
+              tabs={tabs}
+              value={tab}
+              onChange={(v) => {
+                setTab(v);
+                setStatusFilter("All");
+                setSortBy("default");
+              }}
             />
-          </div>
-        </div>
+          }
+          search={{
+            value: searchQuery,
+            onChange: setSearchQuery,
+            placeholder:
+              tab === "Top Endpoints"
+                ? "Search endpoints by path or method..."
+                : "Search services by name or status...",
+          }}
+          filters={[
+            {
+              label: "Status",
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: ["All", "Healthy", "Degraded", "Down"].map((s) => ({
+                label: s === "All" ? "All Statuses" : s,
+                value: s,
+              })),
+            },
+          ]}
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("asc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+            },
+            options:
+              tab === "Top Endpoints"
+                ? [
+                    { label: "Default Order", value: "default" },
+                    { label: "Endpoint (A–Z)", value: "name:asc" },
+                    { label: "Req / sec (Highest)", value: "metric1:desc" },
+                    { label: "P95 Latency (Highest)", value: "metric2:desc" },
+                    { label: "Error Rate (Highest)", value: "metric3:desc" },
+                    { label: "Status (A–Z)", value: "status:asc" },
+                  ]
+                : [
+                    { label: "Default Order", value: "default" },
+                    { label: "Service (A–Z)", value: "name:asc" },
+                    { label: "Latency (Highest)", value: "metric1:desc" },
+                    { label: "Availability (Highest)", value: "metric2:desc" },
+                    { label: "Status (A–Z)", value: "status:asc" },
+                  ],
+          }}
+          countText={
+            tab === "Top Endpoints"
+              ? `${endpointRows.length} of ${endpointData.length}`
+              : `${serviceRows.length} of ${serviceData.length}`
+          }
+          hasActiveFilters={
+            statusFilter !== "All" || sortBy !== "default" || searchQuery.trim().length > 0
+          }
+          onReset={() => {
+            setStatusFilter("All");
+            setSortBy("default");
+            setSortDir("asc");
+            setSearchQuery("");
+          }}
+        />
 
+        <div className="overflow-x-auto">
         {tab === "Top Endpoints" ? (
           <>
             <div
               className="grid min-w-[960px] grid-cols-[2.5fr_1.2fr_1.2fr_1.2fr_1.2fr_0.9fr] px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold"
-              style={{ color: "#b6c3ba", background: "#fafbfa" }}
+              style={{ color: "#8fa394", background: "#fafbfa" }}
             >
-              <span>Endpoint Route</span>
-              <span>Req / sec</span>
-              <span>P95 Latency</span>
-              <span>Error Rate</span>
+              <SortableHeaderButton label="Endpoint Route" active={sortBy === "name"} dir={sortDir} onClick={() => handleSort("name")} />
+              <SortableHeaderButton label="Req / sec" active={sortBy === "metric1"} dir={sortDir} onClick={() => handleSort("metric1")} />
+              <SortableHeaderButton label="P95 Latency" active={sortBy === "metric2"} dir={sortDir} onClick={() => handleSort("metric2")} />
+              <SortableHeaderButton label="Error Rate" active={sortBy === "metric3"} dir={sortDir} onClick={() => handleSort("metric3")} />
               <span>Performance</span>
-              <span className="text-right">Status</span>
+              <SortableHeaderButton label="Status" active={sortBy === "status"} dir={sortDir} onClick={() => handleSort("status")} align="right" />
             </div>
 
             {loading && endpointRows.length === 0 && (
@@ -991,14 +1110,14 @@ export default function SoftwareMonitoring() {
           <>
             <div
               className="grid min-w-[960px] grid-cols-[2.5fr_1.2fr_1.2fr_1.2fr_1.2fr_0.9fr] px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold"
-              style={{ color: "#b6c3ba", background: "#fafbfa" }}
+              style={{ color: "#8fa394", background: "#fafbfa" }}
             >
-              <span>Subsystem / Service</span>
-              <span>Response Latency</span>
-              <span>Availability</span>
-              <span>Version</span>
+              <SortableHeaderButton label="Subsystem / Service" active={sortBy === "name"} dir={sortDir} onClick={() => handleSort("name")} />
+              <SortableHeaderButton label="Response Latency" active={sortBy === "metric1"} dir={sortDir} onClick={() => handleSort("metric1")} />
+              <SortableHeaderButton label="Availability" active={sortBy === "metric2"} dir={sortDir} onClick={() => handleSort("metric2")} />
+              <SortableHeaderButton label="Version" active={sortBy === "metric3"} dir={sortDir} onClick={() => handleSort("metric3")} />
               <span>Health Indicator</span>
-              <span className="text-right">Status</span>
+              <SortableHeaderButton label="Status" active={sortBy === "status"} dir={sortDir} onClick={() => handleSort("status")} align="right" />
             </div>
 
             {loading && serviceRows.length === 0 && (
@@ -1086,6 +1205,7 @@ export default function SoftwareMonitoring() {
             />
           </>
         )}
+        </div>
       </Card>
     </div>
   );

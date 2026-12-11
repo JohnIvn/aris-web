@@ -6,6 +6,7 @@ import {
   GhostButton,
   PrimaryButton,
   SearchInput,
+  SortableHeaderButton,
   Badge,
   Avatar,
   Tabs,
@@ -13,6 +14,7 @@ import {
   Modal,
   StatCard,
   StatGrid,
+  TableFilterBar,
   usePagination,
   TablePagination,
 } from "@/components/ui"
@@ -212,8 +214,37 @@ export default function SystemLogs() {
   ]
 
   // Filtering by tab, search query, and optional today filter
+  const [sortBy, setSortBy] = useState<"default" | "name" | "event" | "detail" | "ip" | "time" | "kind">("default")
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc")
+      else {
+        setSortBy("default")
+        setSortDir("desc")
+      }
+    } else {
+      setSortBy(field)
+      setSortDir(field === "time" ? "desc" : "asc")
+    }
+    setPage(1)
+  }
+
+  const hasActiveFilters =
+    tab !== "All" || todayOnly || sortBy !== "default" || searchQuery.trim().length > 0
+
+  const resetFilters = () => {
+    setTab("All")
+    setTodayOnly(false)
+    setSortBy("default")
+    setSortDir("desc")
+    setSearchQuery("")
+    setPage(1)
+  }
+
   const rows = useMemo(() => {
-    return normalizedLogs.filter((item) => {
+    const filtered = normalizedLogs.filter((item) => {
       if (tab !== "All" && item.kind !== tab) return false
       if (todayOnly && !isTodayDate(item.rawTime)) return false
 
@@ -240,7 +271,32 @@ export default function SystemLogs() {
       }
       return true
     })
-  }, [normalizedLogs, tab, searchQuery, todayOnly])
+
+    if (sortBy === "default") return filtered
+    const dir = sortDir === "asc" ? 1 : -1
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name)
+        case "event":
+          return dir * a.event.localeCompare(b.event)
+        case "detail":
+          return dir * a.detail.localeCompare(b.detail)
+        case "ip":
+          return dir * a.ip.localeCompare(b.ip)
+        case "kind":
+          return dir * a.kind.localeCompare(b.kind)
+        case "time": {
+          const ta = Date.parse(a.rawTime || "") || 0
+          const tb = Date.parse(b.rawTime || "") || 0
+          if (ta !== tb) return dir * (ta - tb)
+          return dir * a.formattedDate.localeCompare(b.formattedDate)
+        }
+        default:
+          return 0
+      }
+    })
+  }, [normalizedLogs, tab, searchQuery, todayOnly, sortBy, sortDir])
 
   const {
     page,
@@ -604,61 +660,66 @@ export default function SystemLogs() {
       </StatGrid>
 
       {/* Table Card */}
-      <Card className="p-0 overflow-x-auto">
-        <div
-          className="flex items-center justify-between p-4 border-b flex-wrap gap-3"
-          style={{ borderColor: "#eef1ef" }}
-        >
-          <Tabs tabs={tabs} value={tab} onChange={setTab} />
-          <div className="flex gap-2 items-center">
-            <SearchInput
-              placeholder="Search by name, event, IP..."
-              value={searchQuery}
-              onChange={setSearchQuery}
-              className="w-64"
-            />
-            {todayOnly ? (
-              <PrimaryButton onClick={() => setTodayOnly(false)}>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  className="w-4 h-4"
-                >
-                  <rect x="3" y="4" width="18" height="18" rx="2" />
-                  <path d="M3 10h18M8 2v4M16 2v4" />
-                </svg>
-                Showing Today
-              </PrimaryButton>
-            ) : (
-              <GhostButton onClick={() => setTodayOnly(true)}>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  className="w-4 h-4"
-                >
-                  <rect x="3" y="4" width="18" height="18" rx="2" />
-                  <path d="M3 10h18M8 2v4M16 2v4" />
-                </svg>
-                Today
-              </GhostButton>
-            )}
-          </div>
-        </div>
+      <Card className="p-0 overflow-hidden">
+        <TableFilterBar
+          primaryLeft={
+            <Tabs tabs={tabs} value={tab} onChange={(v) => { setTab(v); setPage(1); }} />
+          }
+          search={{
+            value: searchQuery,
+            onChange: (v) => { setSearchQuery(v); setPage(1); },
+            placeholder: "Search by name, event, IP...",
+          }}
+          filters={[
+            {
+              label: "Range",
+              value: todayOnly ? "today" : "all",
+              onChange: (v) => { setTodayOnly(v === "today"); setPage(1); },
+              options: [
+                { label: "All Dates", value: "all" },
+                { label: "Today Only", value: "today" },
+              ],
+            },
+          ]}
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default")
+                setSortDir("desc")
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"]
+                setSortBy(f)
+                setSortDir(d)
+              }
+              setPage(1)
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Date & Time (Newest)", value: "time:desc" },
+              { label: "Date & Time (Oldest)", value: "time:asc" },
+              { label: "Name / User (A–Z)", value: "name:asc" },
+              { label: "Name / User (Z–A)", value: "name:desc" },
+              { label: "Event (A–Z)", value: "event:asc" },
+              { label: "Category (A–Z)", value: "kind:asc" },
+            ],
+          }}
+          countText={`${rows.length} of ${normalizedLogs.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
 
+        <div className="overflow-x-auto">
         <div
           className="grid min-w-[960px] grid-cols-[1.6fr_1.5fr_1.7fr_1fr_1.4fr_0.8fr] px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold"
-          style={{ color: "#b6c3ba", background: "#fafbfa" }}
+          style={{ color: "#8fa394", background: "#fafbfa" }}
         >
-          <span>Name / User</span>
-          <span>Event</span>
-          <span>Details</span>
-          <span>IP Address</span>
-          <span>Date & Time</span>
-          <span className="text-right">Category</span>
+          <SortableHeaderButton label="Name / User" active={sortBy === "name"} dir={sortDir} onClick={() => handleSort("name")} />
+          <SortableHeaderButton label="Event" active={sortBy === "event"} dir={sortDir} onClick={() => handleSort("event")} />
+          <SortableHeaderButton label="Details" active={sortBy === "detail"} dir={sortDir} onClick={() => handleSort("detail")} />
+          <SortableHeaderButton label="IP Address" active={sortBy === "ip"} dir={sortDir} onClick={() => handleSort("ip")} />
+          <SortableHeaderButton label="Date & Time" active={sortBy === "time"} dir={sortDir} onClick={() => handleSort("time")} />
+          <SortableHeaderButton label="Category" active={sortBy === "kind"} dir={sortDir} onClick={() => handleSort("kind")} align="right" />
         </div>
 
         {loading && rows.length === 0 && (
@@ -750,6 +811,7 @@ export default function SystemLogs() {
             </span>
           </div>
         ))}
+        </div>
         <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} itemLabel="logs" />
       </Card>
     </div>

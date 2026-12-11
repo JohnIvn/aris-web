@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Download, FileCode2, Plus, RefreshCw, Upload, X, XCircle } from "lucide-react";
-import { Badge, Card, PageTitle, usePagination, TablePagination } from "@/components/ui";
+import { Badge, Card, PageTitle, SortableTh, TableFilterBar, usePagination, TablePagination } from "@/components/ui";
 import { apiClient } from "@/services/apiClient";
 
 const OTA_BUCKET =
@@ -34,7 +34,55 @@ export default function OTA() {
   const [selectedOtaFile, setSelectedOtaFile] = useState<OTAFile | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [files, setFiles] = useState<OTAFile[]>([]);
-  const { page, setPage, pageSize, pageItems: pagedFiles, total } = usePagination(files, 10);
+  const [search, setSearch] = useState("");
+  const [clientFilter, setClientFilter] = useState<"All" | "Main" | "Stored">("All");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "size" | "created" | "updated" | "main">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const filteredFiles = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = files.filter((f) => {
+      const matchesClient =
+        clientFilter === "All" || (clientFilter === "Main" ? f.is_main : !f.is_main);
+      const matchesSearch =
+        !q || `${f.name} ${f.mimetype || ""}`.toLowerCase().includes(q);
+      return matchesClient && matchesSearch;
+    });
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "size":
+          return dir * ((a.size ?? 0) - (b.size ?? 0));
+        case "created":
+          return dir * (Date.parse(a.created_at || "") - Date.parse(b.created_at || ""));
+        case "updated":
+          return dir * (Date.parse(a.updated_at || "") - Date.parse(b.updated_at || ""));
+        case "main":
+          return dir * (Number(b.is_main) - Number(a.is_main));
+        default:
+          return 0;
+      }
+    });
+  }, [files, search, clientFilter, sortBy, sortDir]);
+
+  const { page, setPage, pageSize, pageItems: pagedFiles, total } = usePagination(filteredFiles, 10);
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("desc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "updated" || field === "created" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
   const [loadingFiles, setLoadingFiles] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -231,17 +279,68 @@ export default function OTA() {
           </div>
         </div>
 
+        <TableFilterBar
+          search={{
+            value: search,
+            onChange: (v) => { setSearch(v); setPage(1); },
+            placeholder: "Search OTA files...",
+          }}
+          filters={[
+            {
+              label: "Client File",
+              value: clientFilter,
+              onChange: (v) => { setClientFilter(v as "All" | "Main" | "Stored"); setPage(1); },
+              options: [
+                { label: "All Files", value: "All" },
+                { label: "Main Client File", value: "Main" },
+                { label: "Other", value: "Stored" },
+              ],
+            },
+          ]}
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("desc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+              setPage(1);
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Updated (Newest)", value: "updated:desc" },
+              { label: "Uploaded (Newest)", value: "created:desc" },
+              { label: "File (A–Z)", value: "name:asc" },
+              { label: "Size (Largest)", value: "size:desc" },
+              { label: "Main First", value: "main:asc" },
+            ],
+          }}
+          countText={`${filteredFiles.length} of ${files.length}`}
+          hasActiveFilters={clientFilter !== "All" || sortBy !== "default" || search.trim().length > 0}
+          onReset={() => {
+            setClientFilter("All");
+            setSortBy("default");
+            setSortDir("desc");
+            setSearch("");
+            setPage(1);
+          }}
+        />
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left">
             <thead>
               <tr className="bg-[#f8faf8] text-[10px] uppercase tracking-wide text-[#9aaba0]">
                 <th className="w-12 px-3 py-3 font-medium text-center">Select</th>
-                <th className="px-5 py-3 font-medium sm:px-6">File</th>
+                <SortableTh label="File" active={sortBy === "name"} dir={sortDir} onClick={() => handleSort("name")} className="px-5 py-3 font-medium sm:px-6" />
                 <th className="px-3 py-3 font-medium">Type</th>
-                <th className="px-3 py-3 font-medium">Size</th>
-                <th className="px-3 py-3 font-medium">Uploaded</th>
-                <th className="px-3 py-3 font-medium">Updated</th>
-                <th className="px-3 py-3 font-medium">Client file</th>
+                <SortableTh label="Size" active={sortBy === "size"} dir={sortDir} onClick={() => handleSort("size")} className="px-3 py-3 font-medium" />
+                <SortableTh label="Uploaded" active={sortBy === "created"} dir={sortDir} onClick={() => handleSort("created")} className="px-3 py-3 font-medium" />
+                <SortableTh label="Updated" active={sortBy === "updated"} dir={sortDir} onClick={() => handleSort("updated")} className="px-3 py-3 font-medium" />
+                <SortableTh label="Client file" active={sortBy === "main"} dir={sortDir} onClick={() => handleSort("main")} className="px-3 py-3 font-medium" />
                 <th className="px-5 py-3 font-medium text-right sm:pr-6">Actions</th>
               </tr>
             </thead>

@@ -9,6 +9,7 @@ import {
   GhostButton,
   PrimaryButton,
   SearchInput,
+  SortableHeaderButton,
   Badge,
   Avatar,
   Tabs,
@@ -16,6 +17,7 @@ import {
   Toggle,
   initialsColor,
   SubmissionDetail,
+  TableFilterBar,
   usePagination,
   TablePagination,
   type RecordKind,
@@ -545,12 +547,43 @@ export default function Approvals() {
   const awaiting = scopedQueue.filter((it) => it.status === "Pending").length;
   const inPipeline = awaiting;
 
+  const [typeFilter, setTypeFilter] = useState<"All" | "AR" | "DTR">("All");
+  const [sortBy, setSortBy] = useState<"default" | "faculty" | "type" | "reference" | "stage" | "submitted" | "status">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("desc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "submitted" ? "desc" : "asc");
+    }
+    setQueuePage(1);
+  };
+
+  const hasTableFilters =
+    tab !== "All" || typeFilter !== "All" || sortBy !== "default" || query.trim().length > 0;
+
+  const resetTableFilters = () => {
+    setTab("All");
+    setTypeFilter("All");
+    setSortBy("default");
+    setSortDir("desc");
+    setQuery("");
+    setQueuePage(1);
+  };
+
   // Filtered rows for the Table (strictly scoped to this role)
   const filteredQueue = useMemo(() => {
-    return scopedQueue.filter((it) => {
+    const filtered = scopedQueue.filter((it) => {
       if (tab === "Pending" && it.status !== "Pending") return false;
       if (tab === "Approved" && it.status !== "Approved") return false;
       if (tab === "Disapproved" && it.status !== "Disapproved" && it.status !== "Flagged") return false;
+      if (typeFilter !== "All" && it.type !== typeFilter) return false;
 
       if (query.trim()) {
         const q = query.trim().toLowerCase();
@@ -578,7 +611,32 @@ export default function Approvals() {
       }
       return true;
     });
-  }, [scopedQueue, tab, query]);
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "faculty":
+          return dir * a.faculty.localeCompare(b.faculty);
+        case "type":
+          return dir * a.type.localeCompare(b.type);
+        case "reference":
+          return dir * a.reference.localeCompare(b.reference);
+        case "stage":
+          return dir * a.stage.localeCompare(b.stage);
+        case "status":
+          return dir * a.status.localeCompare(b.status);
+        case "submitted": {
+          const ta = Date.parse(a.submitted.split(" · ")[0] || "") || 0;
+          const tb = Date.parse(b.submitted.split(" · ")[0] || "") || 0;
+          if (ta !== tb) return dir * (ta - tb);
+          return dir * a.submitted.localeCompare(b.submitted);
+        }
+        default:
+          return 0;
+      }
+    });
+  }, [scopedQueue, tab, typeFilter, query, sortBy, sortDir]);
 
   const {
     page: queuePage,
@@ -1030,34 +1088,69 @@ export default function Approvals() {
 
       {/* ─── TABLE VIEW: EXACT SYSTEM LOGS FORMAT ────────────────────────────── */}
       {viewMode === "table" && (
-        <Card className="p-0 overflow-x-auto">
-          {/* Table Toolbar */}
-          <div
-            className="flex items-center justify-between p-4 border-b flex-wrap gap-3"
-            style={{ borderColor: "#eef1ef" }}
-          >
-            <Tabs tabs={tabs} value={tab} onChange={setTab} />
-            <div className="flex gap-2 items-center">
-              <SearchInput
-                placeholder="Search by faculty, type, reference..."
-                value={query}
-                onChange={setQuery}
-                className="w-64"
-              />
-            </div>
-          </div>
+        <Card className="p-0 overflow-hidden">
+          <TableFilterBar
+            primaryLeft={
+              <Tabs tabs={tabs} value={tab} onChange={(v) => { setTab(v); setQueuePage(1); }} />
+            }
+            search={{
+              value: query,
+              onChange: (v) => { setQuery(v); setQueuePage(1); },
+              placeholder: "Search by faculty, type, reference...",
+            }}
+            filters={[
+              {
+                label: "Type",
+                value: typeFilter,
+                onChange: (v) => { setTypeFilter(v as "All" | "AR" | "DTR"); setQueuePage(1); },
+                options: [
+                  { label: "All Types", value: "All" },
+                  { label: "AR", value: "AR" },
+                  { label: "DTR", value: "DTR" },
+                ],
+              },
+            ]}
+            sort={{
+              value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+              onChange: (val) => {
+                if (val === "default") {
+                  setSortBy("default");
+                  setSortDir("desc");
+                } else {
+                  const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                  setSortBy(f);
+                  setSortDir(d);
+                }
+                setQueuePage(1);
+              },
+              options: [
+                { label: "Default Order", value: "default" },
+                { label: "Submitted (Newest)", value: "submitted:desc" },
+                { label: "Submitted (Oldest)", value: "submitted:asc" },
+                { label: "Faculty (A–Z)", value: "faculty:asc" },
+                { label: "Faculty (Z–A)", value: "faculty:desc" },
+                { label: "Type (AR → DTR)", value: "type:asc" },
+                { label: "Stage (A–Z)", value: "stage:asc" },
+                { label: "Status (A–Z)", value: "status:asc" },
+              ],
+            }}
+            countText={`${filteredQueue.length} of ${scopedQueue.length}`}
+            hasActiveFilters={hasTableFilters}
+            onReset={resetTableFilters}
+          />
 
+          <div className="overflow-x-auto">
           {/* Column Header matching SystemLogs */}
           <div
             className="grid min-w-[960px] grid-cols-[1.8fr_0.8fr_1.4fr_1.4fr_1.4fr_0.9fr] px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold"
-            style={{ color: "#b6c3ba", background: "#fafbfa" }}
+            style={{ color: "#8fa394", background: "#fafbfa" }}
           >
-            <span>Faculty / Submitter</span>
-            <span>Type</span>
-            <span>Reference ID</span>
-            <span>Review Stage</span>
-            <span>Submitted Date & Time</span>
-            <span className="text-right">Status</span>
+            <SortableHeaderButton label="Faculty / Submitter" active={sortBy === "faculty"} dir={sortDir} onClick={() => handleSort("faculty")} />
+            <SortableHeaderButton label="Type" active={sortBy === "type"} dir={sortDir} onClick={() => handleSort("type")} />
+            <SortableHeaderButton label="Reference ID" active={sortBy === "reference"} dir={sortDir} onClick={() => handleSort("reference")} />
+            <SortableHeaderButton label="Review Stage" active={sortBy === "stage"} dir={sortDir} onClick={() => handleSort("stage")} />
+            <SortableHeaderButton label="Submitted Date & Time" active={sortBy === "submitted"} dir={sortDir} onClick={() => handleSort("submitted")} />
+            <SortableHeaderButton label="Status" active={sortBy === "status"} dir={sortDir} onClick={() => handleSort("status")} align="right" />
           </div>
 
           {/* Loading / Error / Empty State */}
@@ -1181,6 +1274,7 @@ export default function Approvals() {
               </span>
             </div>
           ))}
+          </div>
           <TablePagination
             total={queueTotal}
             page={queuePage}

@@ -1,6 +1,7 @@
 import {
   useState,
   useEffect,
+  useMemo,
   useRef,
   useCallback,
   type ReactNode,
@@ -10,7 +11,23 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { Download, FileUp, X } from "lucide-react";
 import ProfileDetailsModal, { ProfileModalData } from "@/components/ProfileDetailsModal";
-import { Card, PageTitle, PrimaryButton, GhostButton, SearchInput, Badge, Avatar, Tabs, StatCard, StatGrid, initialsColor, Modal, usePagination, TablePagination } from "@/components/ui";
+import {
+  Card,
+  PageTitle,
+  PrimaryButton,
+  GhostButton,
+  Badge,
+  Avatar,
+  Tabs,
+  StatCard,
+  StatGrid,
+  SortableTh,
+  TableFilterBar,
+  initialsColor,
+  Modal,
+  usePagination,
+  TablePagination,
+} from "@/components/ui";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
 import { apiClient } from "@/services/apiClient";
@@ -216,18 +233,24 @@ function DataTable<T>({
   onRowClick,
   mobileMeta,
   emptyText,
+  sortBy,
+  sortDir,
+  onSort,
 }: {
   rows: T[];
   getKey: (row: T) => string;
   primaryHeader: string;
   renderPrimary: (row: T, index: number) => ReactNode;
-  columns: TableColumn<T>[];
+  columns: (TableColumn<T> & { sortKey?: string })[];
   getMenu: (row: T) => MenuItem[];
   menuLabel: (row: T) => string;
   rowLabel: (row: T) => string;
   onRowClick: (row: T) => void;
   mobileMeta?: (row: T) => ReactNode;
   emptyText: string;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
+  onSort?: (key: string) => void;
 }) {
   const { page, setPage, pageSize, pageItems, pageStart, total } = usePagination(rows, 10);
 
@@ -247,14 +270,35 @@ function DataTable<T>({
           <thead>
             <tr
               className="text-[11px] font-semibold uppercase tracking-wide"
-              style={{ color: "#b6c3ba", background: "#fafbfa" }}
+              style={{ color: "#8fa394", background: "#fafbfa" }}
             >
-              <th className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">{primaryHeader}</th>
-              {columns.map((c) => (
-                <th key={c.header} className="whitespace-nowrap px-4 py-2.5 font-semibold">
-                  {c.header}
-                </th>
-              ))}
+              {onSort && sortDir ? (
+                <SortableTh
+                  label={primaryHeader}
+                  active={sortBy === "name"}
+                  dir={sortDir}
+                  onClick={() => onSort("name")}
+                  className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold"
+                />
+              ) : (
+                <th className="w-full whitespace-nowrap py-2.5 pl-5 pr-4 font-semibold">{primaryHeader}</th>
+              )}
+              {columns.map((c) =>
+                onSort && sortDir && c.sortKey ? (
+                  <SortableTh
+                    key={c.header}
+                    label={c.header}
+                    active={sortBy === c.sortKey}
+                    dir={sortDir}
+                    onClick={() => onSort(c.sortKey!)}
+                    className="whitespace-nowrap px-4 py-2.5 font-semibold"
+                  />
+                ) : (
+                  <th key={c.header} className="whitespace-nowrap px-4 py-2.5 font-semibold">
+                    {c.header}
+                  </th>
+                ),
+              )}
               <th className="whitespace-nowrap py-2.5 pl-4 pr-5 text-right font-semibold">Action</th>
             </tr>
           </thead>
@@ -344,6 +388,10 @@ export default function Professors() {
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("All departments");
+  const [rankFilter, setRankFilter] = useState("All ranks");
+  const [oauthFilter, setOauthFilter] = useState<"All" | "Google" | "None">("All");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "dept" | "rank" | "courses" | "status" | "oauth">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [selected, setSelected] = useState<Professor | null>(null);
   const [modalMode, setModalMode] = useState<"view" | "edit">("view");
   const [pendingToggle, setPendingToggle] = useState<Professor | null>(null);
@@ -578,12 +626,81 @@ export default function Professors() {
     }
   };
 
-  const rows = items.filter((person) => {
-    const matchesTab = tab === "All" || (tab === "Active" ? person.active : !person.active);
-    const matchesDepartment = department === "All departments" || person.dept === department;
-    const matchesSearch = `${person.name} ${person.email} ${person.dept} ${person.rank}`.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesDepartment && matchesSearch;
-  });
+  const rankOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of items) {
+      if (p.rank?.trim()) set.add(p.rank.trim());
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
+  const handleSort = (key: string) => {
+    const field = key as Exclude<typeof sortBy, "default">;
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("asc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "courses" ? "desc" : "asc");
+    }
+  };
+
+  const hasActiveFilters =
+    tab !== "All" ||
+    department !== "All departments" ||
+    rankFilter !== "All ranks" ||
+    oauthFilter !== "All" ||
+    sortBy !== "default" ||
+    search.trim().length > 0;
+
+  const resetFilters = () => {
+    setTab("All");
+    setDepartment("All departments");
+    setRankFilter("All ranks");
+    setOauthFilter("All");
+    setSortBy("default");
+    setSortDir("asc");
+    setSearch("");
+  };
+
+  const rows = useMemo(() => {
+    const filtered = items.filter((person) => {
+      const matchesTab = tab === "All" || (tab === "Active" ? person.active : !person.active);
+      const matchesDepartment = department === "All departments" || person.dept === department;
+      const matchesRank = rankFilter === "All ranks" || person.rank === rankFilter;
+      const matchesOauth =
+        oauthFilter === "All" ||
+        (oauthFilter === "Google" ? person.provider === "google" : person.provider !== "google");
+      const matchesSearch = `${person.name} ${person.email} ${person.dept} ${person.rank}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
+      return matchesTab && matchesDepartment && matchesRank && matchesOauth && matchesSearch;
+    });
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "dept":
+          return dir * a.dept.localeCompare(b.dept);
+        case "rank":
+          return dir * a.rank.localeCompare(b.rank);
+        case "courses":
+          return dir * ((a.courses ?? 0) - (b.courses ?? 0));
+        case "status":
+          return dir * (Number(b.active) - Number(a.active));
+        case "oauth":
+          return dir * ((a.provider === "google" ? 0 : 1) - (b.provider === "google" ? 0 : 1));
+        default:
+          return 0;
+      }
+    });
+  }, [items, tab, department, rankFilter, oauthFilter, search, sortBy, sortDir]);
 
   const activeCount = items.filter((p) => p.active).length;
   const stats = [
@@ -595,12 +712,13 @@ export default function Professors() {
 
   type Row = (typeof items)[number];
 
-  const columns: TableColumn<Row>[] = [
-    { header: "Department", maxWidth: 220, minWidth: 140, cell: (p) => p.dept },
-    { header: "Rank", cell: (p) => p.rank },
-    { header: "Courses", cell: (p) => <span className="font-medium" style={{ color: "#111c14" }}>{p.courses}</span> },
+  const columns: (TableColumn<Row> & { sortKey?: string })[] = [
+    { header: "Department", sortKey: "dept", maxWidth: 220, minWidth: 140, cell: (p) => p.dept },
+    { header: "Rank", sortKey: "rank", cell: (p) => p.rank },
+    { header: "Courses", sortKey: "courses", cell: (p) => <span className="font-medium" style={{ color: "#111c14" }}>{p.courses}</span> },
     {
       header: "Status",
+      sortKey: "status",
       cell: (p) => (
         <Badge tone={p.active ? "green" : "gray"} dot>
           {p.active ? "Active" : "Deactivated"}
@@ -609,6 +727,7 @@ export default function Professors() {
     },
     {
       header: "OAuth",
+      sortKey: "oauth",
       cell: (p) => (
         <span aria-label={p.provider === "google" ? "Connected via Google" : "OAuth not connected"}>
           <Badge tone={p.provider === "google" ? "green" : "gray"}>
@@ -850,34 +969,87 @@ export default function Professors() {
       </StatGrid>
 
       <Card className="min-w-0 overflow-hidden p-0">
-        <div
-          className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center lg:justify-between lg:p-4"
-          style={{ borderColor: "#eef1ef" }}
-        >
-          <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
-            <Tabs tabs={tabs} value={tab} onChange={setTab} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-            <SearchInput placeholder="Search faculty" value={search} onChange={setSearch} className="w-full lg:w-60" />
-            <label className="sr-only" htmlFor="professor-department-filter">Filter by department</label>
-            <select
-              id="professor-department-filter"
-              value={department}
-              onChange={(event) => setDepartment(event.target.value)}
-              className="h-9 w-full rounded-xl border bg-white px-3 text-[12px] text-[#3d4a41] sm:max-w-44"
-              style={{ borderColor: "#e2e8e4" }}
-            >
-              <option>All departments</option>
-              {departments.map((name) => <option key={name}>{name}</option>)}
-            </select>
-          </div>
-        </div>
+        <TableFilterBar
+          primaryLeft={
+            <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
+              <Tabs tabs={tabs} value={tab} onChange={setTab} />
+            </div>
+          }
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: "Search faculty, email, rank...",
+          }}
+          filters={[
+            {
+              label: "Department",
+              value: department,
+              onChange: setDepartment,
+              options: [
+                { label: "All departments", value: "All departments" },
+                ...departments.map((name) => ({ label: name, value: name })),
+              ],
+            },
+            ...(rankOptions.length > 0
+              ? [
+                  {
+                    label: "Rank",
+                    value: rankFilter,
+                    onChange: setRankFilter,
+                    options: [
+                      { label: "All ranks", value: "All ranks" },
+                      ...rankOptions.map((r) => ({ label: r, value: r })),
+                    ],
+                  },
+                ]
+              : []),
+            {
+              label: "OAuth",
+              value: oauthFilter,
+              onChange: (v) => setOauthFilter(v as "All" | "Google" | "None"),
+              options: [
+                { label: "All", value: "All" },
+                { label: "Google", value: "Google" },
+                { label: "None", value: "None" },
+              ],
+            },
+          ]}
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("asc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Name (A–Z)", value: "name:asc" },
+              { label: "Name (Z–A)", value: "name:desc" },
+              { label: "Department (A–Z)", value: "dept:asc" },
+              { label: "Rank (A–Z)", value: "rank:asc" },
+              { label: "Courses (Most)", value: "courses:desc" },
+              { label: "Courses (Fewest)", value: "courses:asc" },
+              { label: "Status (Active First)", value: "status:asc" },
+            ],
+          }}
+          countText={`${rows.length} of ${items.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
 
         <DataTable<Row>
           rows={rows}
           getKey={(p) => p.id ?? p.email}
           primaryHeader="Name"
           columns={columns}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSort={handleSort}
           emptyText="No faculty found matching your criteria."
           onRowClick={(p) => { setSelected(p); setModalMode("view"); }}
           rowLabel={(p) => `View details for ${p.name}`}

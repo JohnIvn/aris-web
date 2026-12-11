@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { BRAND } from "@/config/navigation";
 import DocxViewer from "@/components/DocxViewer";
 import { base64ToBytes, triggerDocxDownload } from "@/services/reportFormatService";
@@ -671,6 +671,184 @@ function DetailTable({ num, table }: { num: string; table: RecordTable }) {
         </table>
       </div>
     </div>
+  );
+}
+
+export type TableFilterSelect = {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { label: string; value: string }[];
+  maxWidthClassName?: string;
+};
+
+export type TableSortOption = {
+  label: string;
+  value: string;
+};
+
+export function TableFilterBar({
+  primaryLeft,
+  search,
+  filters = [],
+  sort,
+  countText,
+  hasActiveFilters = false,
+  onReset,
+}: {
+  primaryLeft?: ReactNode;
+  search?: { value: string; onChange: (value: string) => void; placeholder?: string };
+  filters?: TableFilterSelect[];
+  sort?: { value: string; onChange: (value: string) => void; options: TableSortOption[] };
+  countText?: string;
+  hasActiveFilters?: boolean;
+  onReset?: () => void;
+}) {
+  const showSecondaryRow =
+    filters.length > 0 || Boolean(sort) || Boolean(countText) || (hasActiveFilters && Boolean(onReset));
+
+  return (
+    <div className="border-b" style={{ borderColor: "#eef1ef" }}>
+      {(primaryLeft || search) && (
+        <div className="flex min-w-0 flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">{primaryLeft}</div>
+          {search && (
+            <div className="w-full min-w-0 lg:w-72">
+              <SearchInput
+                placeholder={search.placeholder ?? "Search..."}
+                value={search.value}
+                onChange={search.onChange}
+                className="w-full"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {showSecondaryRow && (
+        <div
+          className="flex flex-col gap-2.5 border-t px-3 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between"
+          style={{ borderColor: "#f2f4f2", background: "#fafbfa" }}
+        >
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+            {filters.map((f) => (
+              <label key={f.label} className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#8fa394] whitespace-nowrap">
+                  {f.label}
+                </span>
+                <select
+                  value={f.value}
+                  onChange={(e) => f.onChange(e.target.value)}
+                  className={`h-8 flex-1 sm:flex-initial ${f.maxWidthClassName ?? "sm:max-w-[200px]"} text-[12.5px] font-medium px-2.5 rounded-lg border bg-white focus:outline-none`}
+                  style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                >
+                  {f.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 lg:justify-end">
+            {sort && (
+              <label className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#8fa394] whitespace-nowrap">
+                  Sort
+                </span>
+                <select
+                  value={sort.value}
+                  onChange={(e) => sort.onChange(e.target.value)}
+                  className="h-8 text-[12.5px] font-medium px-2.5 rounded-lg border bg-white focus:outline-none"
+                  style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                >
+                  {sort.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {countText && (
+              <span className="text-[11.5px] font-medium text-[#8fa394] tabular-nums">
+                {countText}
+              </span>
+            )}
+
+            {hasActiveFilters && onReset && (
+              <button
+                type="button"
+                onClick={onReset}
+                className="h-8 text-[12px] font-semibold px-3 rounded-lg border border-[#e2e8e4] bg-white text-[#5a6b5e] hover:bg-[#f4f6f5] transition-colors cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SortableHeaderButton({
+  label,
+  active,
+  dir,
+  onClick,
+  align = "left",
+}: {
+  label: string;
+  active: boolean;
+  dir: "asc" | "desc";
+  onClick: () => void;
+  align?: "left" | "right";
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-1 uppercase tracking-wide transition-colors hover:text-[#111c14] cursor-pointer ${
+        align === "right" ? "justify-end" : "justify-start"
+      } ${active ? "text-[#111c14]" : ""}`}
+    >
+      <span>{label}</span>
+      {active ? (
+        dir === "asc" ? (
+          <ArrowUp className="w-3 h-3 shrink-0" />
+        ) : (
+          <ArrowDown className="w-3 h-3 shrink-0" />
+        )
+      ) : (
+        <ArrowUpDown className="w-3 h-3 shrink-0 opacity-50" />
+      )}
+    </button>
+  );
+}
+
+export function SortableTh({
+  label,
+  active,
+  dir,
+  onClick,
+  align = "left",
+  className = "",
+}: {
+  label: string;
+  active: boolean;
+  dir: "asc" | "desc";
+  onClick: () => void;
+  align?: "left" | "right";
+  className?: string;
+}) {
+  return (
+    <th className={`${className} ${align === "right" ? "text-right" : "text-left"}`}>
+      <SortableHeaderButton label={label} active={active} dir={dir} onClick={onClick} align={align} />
+    </th>
   );
 }
 

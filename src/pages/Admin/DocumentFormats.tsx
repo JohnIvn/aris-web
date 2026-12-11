@@ -9,8 +9,10 @@ import {
   PageTitle,
   PrimaryButton,
   SearchInput,
+  SortableTh,
   StatCard,
   StatGrid,
+  TableFilterBar,
   TablePagination,
   Tabs,
   usePagination,
@@ -78,6 +80,9 @@ export default function DocumentFormats() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Main" | "Stored">("All");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "status" | "size" | "updated">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // Upload / Replace modal state
@@ -137,15 +142,68 @@ export default function DocumentFormats() {
     [currentFiles],
   );
 
+  const handleSort = (field: "name" | "status" | "size" | "updated") => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("desc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "updated" ? "desc" : "asc");
+    }
+    pagination.setPage(1);
+  };
+
+  const hasActiveFilters =
+    statusFilter !== "All" || sortBy !== "default" || search.trim().length > 0;
+
+  const resetFilters = () => {
+    setStatusFilter("All");
+    setSortBy("default");
+    setSortDir("desc");
+    setSearch("");
+    pagination.setPage(1);
+  };
+
   const filteredFiles = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return currentFiles;
-    return currentFiles.filter(
-      (f) =>
+    const filtered = currentFiles.filter((f) => {
+      const matchesStatus =
+        statusFilter === "All" ||
+        (statusFilter === "Main" ? f.is_main : !f.is_main);
+      const matchesSearch =
+        !q ||
         f.name.toLowerCase().includes(q) ||
-        displayFormatName(f.name).toLowerCase().includes(q),
-    );
-  }, [currentFiles, search]);
+        displayFormatName(f.name).toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return (
+            dir *
+            displayFormatName(a.name).localeCompare(displayFormatName(b.name))
+          );
+        case "status":
+          return dir * (Number(b.is_main) - Number(a.is_main));
+        case "size":
+          return dir * ((a.size ?? 0) - (b.size ?? 0));
+        case "updated":
+          return (
+            dir *
+            (Date.parse(a.updated_at || a.created_at || "") -
+              Date.parse(b.updated_at || b.created_at || ""))
+          );
+        default:
+          return 0;
+      }
+    });
+  }, [currentFiles, search, statusFilter, sortBy, sortDir]);
 
   const pagination = usePagination(filteredFiles, 10);
 
@@ -354,33 +412,82 @@ export default function DocumentFormats() {
         </div>
       )}
 
-      <Card>
-        <div className="p-5 pb-0 flex flex-wrap items-center justify-between gap-3">
-          <Tabs
-            tabs={["AR Documents", "DTR Documents"]}
-            value={activeTab}
-            onChange={(next) => {
-              setActiveTab(next);
-              setSearch("");
-              pagination.setPage(1);
-            }}
-          />
-          <SearchInput
-            value={search}
-            onChange={(v) => {
+      <Card className="p-0 overflow-hidden">
+        <TableFilterBar
+          primaryLeft={
+            <Tabs
+              tabs={["AR Documents", "DTR Documents"]}
+              value={activeTab}
+              onChange={(next) => {
+                setActiveTab(next);
+                setSearch("");
+                setStatusFilter("All");
+                pagination.setPage(1);
+              }}
+            />
+          }
+          search={{
+            value: search,
+            onChange: (v) => {
               setSearch(v);
               pagination.setPage(1);
-            }}
-            placeholder={`Search ${FORMAT_META[format].shortLabel} templates...`}
-            className="w-64"
+            },
+            placeholder: `Search ${FORMAT_META[format].shortLabel} templates...`,
+          }}
+          filters={[
+            {
+              label: "Status",
+              value: statusFilter,
+              onChange: (v) => {
+                setStatusFilter(v as "All" | "Main" | "Stored");
+                pagination.setPage(1);
+              },
+              options: [
+                { label: "All Statuses", value: "All" },
+                { label: "Main Template", value: "Main" },
+                { label: "Stored", value: "Stored" },
+              ],
+            },
+          ]}
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("desc");
+              } else {
+                const [f, d] = val.split(":") as [
+                  "name" | "status" | "size" | "updated",
+                  "asc" | "desc",
+                ];
+                setSortBy(f);
+                setSortDir(d);
+              }
+              pagination.setPage(1);
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Last Updated (Newest)", value: "updated:desc" },
+              { label: "Last Updated (Oldest)", value: "updated:asc" },
+              { label: "Name (A–Z)", value: "name:asc" },
+              { label: "Name (Z–A)", value: "name:desc" },
+              { label: "Status (Main First)", value: "status:asc" },
+              { label: "Size (Largest)", value: "size:desc" },
+              { label: "Size (Smallest)", value: "size:asc" },
+            ],
+          }}
+          countText={`${filteredFiles.length} of ${currentFiles.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
+
+        <div className="px-5 pt-4">
+          <CardHeader
+            title={FORMAT_META[format].label}
+            titleColor="#111c14"
+            description={FORMAT_META[format].description}
           />
         </div>
-
-        <CardHeader
-          title={FORMAT_META[format].label}
-          titleColor="#111c14"
-          description={FORMAT_META[format].description}
-        />
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -393,10 +500,34 @@ export default function DocumentFormats() {
                   color: "#8fa394",
                 }}
               >
-                <th className="px-5 py-3">Document Name</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Size</th>
-                <th className="px-4 py-3">Last Updated</th>
+                <SortableTh
+                  label="Document Name"
+                  active={sortBy === "name"}
+                  dir={sortDir}
+                  onClick={() => handleSort("name")}
+                  className="px-5 py-3"
+                />
+                <SortableTh
+                  label="Status"
+                  active={sortBy === "status"}
+                  dir={sortDir}
+                  onClick={() => handleSort("status")}
+                  className="px-4 py-3"
+                />
+                <SortableTh
+                  label="Size"
+                  active={sortBy === "size"}
+                  dir={sortDir}
+                  onClick={() => handleSort("size")}
+                  className="px-4 py-3"
+                />
+                <SortableTh
+                  label="Last Updated"
+                  active={sortBy === "updated"}
+                  dir={sortDir}
+                  onClick={() => handleSort("updated")}
+                  className="px-4 py-3"
+                />
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>

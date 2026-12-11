@@ -1,7 +1,17 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { BRAND, BRAND_DARK } from "@/config/navigation";
-import { Card, PageTitle, GhostButton, Badge, SearchInput, usePagination, TablePagination } from "@/components/ui";
+import {
+  Card,
+  PageTitle,
+  GhostButton,
+  Badge,
+  SortableHeaderButton,
+  TableFilterBar,
+  Tabs,
+  usePagination,
+  TablePagination,
+} from "@/components/ui";
 import { useResource } from "@/hooks/useResource";
 import { useAuth } from "@/app/authContext";
 
@@ -31,15 +41,92 @@ export default function Payroll() {
   const { user } = useAuth();
   const isAdmin = user?.role === "administrator" || user?.role === "admin";
   const [search, setSearch] = useState("");
-  const [recordFilter, setRecordFilter] = useState("All records");
-  const [filterOpen, setFilterOpen] = useState(false);
+  const [recordFilter, setRecordFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState<"All" | "AR" | "DTR">("All");
+  const [periodFilter, setPeriodFilter] = useState("All");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "type" | "period" | "units" | "rate" | "amount" | "status">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const { data, loading, error, reload } = useResource<{ records: PayrollRecord[]; classes: PayrollClass[] }>("/payroll", { records: [], classes: [] });
   const { records, classes } = data;
-  const filteredRecords = records.filter((record) => {
-    const className = record.status === "Approved" ? "Accepted" : record.status;
-    return (recordFilter === "All records" || className === recordFilter) && `${record.name} ${record.type} ${record.period}`.toLowerCase().includes(search.toLowerCase());
-  });
+
+  const periodOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of records) {
+      if (r.period?.trim()) set.add(r.period.trim());
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [records]);
+
+  const parseNum = (v: string) => Number(String(v || 0).replace(/[^0-9.-]/g, "")) || 0;
+
+  const filteredRecords = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = records.filter((record) => {
+      const className = record.status === "Approved" ? "Accepted" : record.status;
+      const matchesStatus = recordFilter === "All" || className === recordFilter;
+      const matchesType = typeFilter === "All" || record.type === typeFilter;
+      const matchesPeriod = periodFilter === "All" || record.period?.trim() === periodFilter;
+      const matchesSearch =
+        !q || `${record.name} ${record.type} ${record.period}`.toLowerCase().includes(q);
+      return matchesStatus && matchesType && matchesPeriod && matchesSearch;
+    });
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return dir * a.name.localeCompare(b.name);
+        case "type":
+          return dir * a.type.localeCompare(b.type);
+        case "period":
+          return dir * a.period.localeCompare(b.period);
+        case "units":
+          return dir * (parseNum(a.units) - parseNum(b.units));
+        case "rate":
+          return dir * (parseNum(a.rate) - parseNum(b.rate));
+        case "amount":
+          return dir * (parseNum(a.amount) - parseNum(b.amount));
+        case "status":
+          return dir * a.status.localeCompare(b.status);
+        default:
+          return 0;
+      }
+    });
+  }, [records, recordFilter, typeFilter, periodFilter, search, sortBy, sortDir]);
+
   const { page, setPage, pageSize, pageItems: pagedRecords, total } = usePagination(filteredRecords, 10);
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("asc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "amount" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    recordFilter !== "All" ||
+    typeFilter !== "All" ||
+    periodFilter !== "All" ||
+    sortBy !== "default" ||
+    search.trim().length > 0;
+
+  const resetFilters = () => {
+    setRecordFilter("All");
+    setTypeFilter("All");
+    setPeriodFilter("All");
+    setSortBy("default");
+    setSortDir("asc");
+    setSearch("");
+    setPage(1);
+  };
   const acceptedCount = records.filter((record) => record.status === "Approved").length;
   const rejectedCount = records.filter((record) => record.status === "Rejected").length;
   const payableAmount = records
@@ -113,31 +200,86 @@ export default function Payroll() {
       </Card>
 
       {/* Per-record computation, full width */}
-      <Card className="p-0 overflow-x-auto">
-        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "#eef1ef" }}>
-          <div>
-            <p className="text-[15px] font-semibold" style={{ color: "#111c14" }}>Computed Records</p>
-            <p className="text-[12px] mt-0.5" style={{ color: "#8fa394" }}>September Cycle 1 · amount = units × rate · only accepted records count toward payable</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchInput placeholder="Search records" value={search} onChange={setSearch} />
-            <div className="relative">
-              <GhostButton onClick={() => setFilterOpen((open) => !open)} aria-expanded={filterOpen}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4"><path d="M22 3H2l8 9.5V19l4 2v-8.5L22 3z" /></svg>
-                {recordFilter === "All records" ? "Filter records" : recordFilter}
-              </GhostButton>
-              {filterOpen && <div className="absolute right-0 top-11 z-10 min-w-36 rounded-lg border bg-white p-1 shadow-lg" style={{ borderColor: "#e2e8e4" }}>
-                {["All records", "Accepted", "Pending", "Rejected"].map((filter) => <button key={filter} type="button" onClick={() => { setRecordFilter(filter); setFilterOpen(false); }} className="block w-full rounded-md px-3 py-2 text-left text-[12px] hover:bg-[#f4f6f5]">{filter}</button>)}
-              </div>}
-            </div>
-            <span className="text-[11px] text-[#8fa394]">{filteredRecords.length} shown</span>
-          </div>
+      <Card className="p-0 overflow-hidden">
+        <div className="px-4 pt-4 pb-2 sm:px-5">
+          <p className="text-[15px] font-semibold" style={{ color: "#111c14" }}>Computed Records</p>
+          <p className="text-[12px] mt-0.5" style={{ color: "#8fa394" }}>amount = units × rate · only accepted records count toward payable</p>
         </div>
+        <TableFilterBar
+          primaryLeft={
+            <>
+              <Tabs
+                tabs={["All", "Accepted", "Pending", "Rejected"]}
+                value={recordFilter}
+                onChange={(v) => { setRecordFilter(v); setPage(1); }}
+              />
+              <Tabs
+                tabs={["All", "AR", "DTR"]}
+                value={typeFilter}
+                onChange={(v) => { setTypeFilter(v as "All" | "AR" | "DTR"); setPage(1); }}
+              />
+            </>
+          }
+          search={{
+            value: search,
+            onChange: (v) => { setSearch(v); setPage(1); },
+            placeholder: "Search employee, type, period...",
+          }}
+          filters={
+            periodOptions.length > 0
+              ? [
+                  {
+                    label: "Period",
+                    value: periodFilter,
+                    onChange: (v) => { setPeriodFilter(v); setPage(1); },
+                    options: [
+                      { label: "All Periods", value: "All" },
+                      ...periodOptions.map((p) => ({ label: p, value: p })),
+                    ],
+                  },
+                ]
+              : []
+          }
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("asc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+              setPage(1);
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Employee (A–Z)", value: "name:asc" },
+              { label: "Employee (Z–A)", value: "name:desc" },
+              { label: "Amount (Highest)", value: "amount:desc" },
+              { label: "Amount (Lowest)", value: "amount:asc" },
+              { label: "Units (Highest)", value: "units:desc" },
+              { label: "Rate (Highest)", value: "rate:desc" },
+              { label: "Class (A–Z)", value: "status:asc" },
+            ],
+          }}
+          countText={`${filteredRecords.length} of ${records.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
+        <div className="overflow-x-auto">
         {loading && <p className="p-5 text-[13px]" style={{ color: "#8fa394" }}>Loading payroll records...</p>}
         {error && <p role="alert" className="p-5 text-[13px] text-red-700">{error}</p>}
         {!loading && !error && filteredRecords.length === 0 && <p className="p-5 text-[13px]" style={{ color: "#8fa394" }}>No payroll records found.</p>}
-        <div className="grid min-w-[960px] grid-cols-[2.2fr_0.7fr_1.1fr_1.2fr_1fr_1.2fr_1.2fr] gap-4 px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold" style={{ color: "#b6c3ba", background: "#fafbfa" }}>
-          <span>Employee</span><span>Type</span><span>Period</span><span>Units</span><span className="text-right">Rate</span><span className="text-right">Amount</span><span className="text-right">Class</span>
+        <div className="grid min-w-[960px] grid-cols-[2.2fr_0.7fr_1.1fr_1.2fr_1fr_1.2fr_1.2fr] gap-4 px-5 py-2.5 text-[11px] uppercase tracking-wide font-semibold" style={{ color: "#8fa394", background: "#fafbfa" }}>
+          <SortableHeaderButton label="Employee" active={sortBy === "name"} dir={sortDir} onClick={() => handleSort("name")} />
+          <SortableHeaderButton label="Type" active={sortBy === "type"} dir={sortDir} onClick={() => handleSort("type")} />
+          <SortableHeaderButton label="Period" active={sortBy === "period"} dir={sortDir} onClick={() => handleSort("period")} />
+          <SortableHeaderButton label="Units" active={sortBy === "units"} dir={sortDir} onClick={() => handleSort("units")} />
+          <SortableHeaderButton label="Rate" active={sortBy === "rate"} dir={sortDir} onClick={() => handleSort("rate")} align="right" />
+          <SortableHeaderButton label="Amount" active={sortBy === "amount"} dir={sortDir} onClick={() => handleSort("amount")} align="right" />
+          <SortableHeaderButton label="Class" active={sortBy === "status"} dir={sortDir} onClick={() => handleSort("status")} align="right" />
         </div>
         {pagedRecords.map((r) => (
           <div key={r.id ?? `${r.name}-${r.period}`} className="grid min-w-[960px] grid-cols-[2.2fr_0.7fr_1.1fr_1.2fr_1fr_1.2fr_1.2fr] gap-4 items-center px-5 py-3 border-t transition-colors hover:bg-[#fafbfa]" style={{ borderColor: "#f2f4f2" }}>
@@ -150,6 +292,7 @@ export default function Payroll() {
             <span className="flex justify-end"><Badge tone={statusTone[r.status]} dot>{r.status === "Approved" ? "Accepted" : r.status === "Pending" ? "Pending" : "Rejected"}</Badge></span>
           </div>
         ))}
+        </div>
         <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} />
       </Card>
     </div>

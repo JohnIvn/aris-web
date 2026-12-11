@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { CloudUpload, Fingerprint } from "lucide-react";
-import { Badge, Card, PageTitle, usePagination, TablePagination } from "@/components/ui";
+import { Badge, Card, PageTitle, SortableTh, TableFilterBar, Tabs, usePagination, TablePagination } from "@/components/ui";
 import { useResource } from "@/hooks/useResource";
 import { useSerial } from "@/app/serialContext";
 
@@ -27,11 +27,79 @@ export default function HardwareMonitoring() {
   const { usbState, connectedDevice } = useSerial();
   const { data: events, loading, error } = useResource<HardwareEvent[]>("/system/hardware/events", demoEvents);
   const [filter, setFilter] = useState<EventFilter>("All");
+  const [eventTypeFilter, setEventTypeFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"default" | "time" | "event" | "status" | "details">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
-  const filteredEvents = useMemo(
-    () => events.filter((event) => filter === "All" || event.status === filter),
-    [events, filter],
-  );
+  const eventTypeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of events) {
+      if (e.event?.trim()) set.add(e.event.trim());
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [events]);
+
+  const handleSort = (field: Exclude<typeof sortBy, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") setSortDir("desc");
+      else {
+        setSortBy("default");
+        setSortDir("desc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "time" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    filter !== "All" ||
+    eventTypeFilter !== "All" ||
+    sortBy !== "default" ||
+    search.trim().length > 0;
+
+  const resetFilters = () => {
+    setFilter("All");
+    setEventTypeFilter("All");
+    setSortBy("default");
+    setSortDir("desc");
+    setSearch("");
+    setPage(1);
+  };
+
+  const filteredEvents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = events.filter((event) => {
+      const matchesStatus = filter === "All" || event.status === filter;
+      const matchesType =
+        eventTypeFilter === "All" || event.event?.trim() === eventTypeFilter;
+      const matchesSearch =
+        !q ||
+        `${event.time} ${event.event} ${event.status} ${event.details}`
+          .toLowerCase()
+          .includes(q);
+      return matchesStatus && matchesType && matchesSearch;
+    });
+
+    if (sortBy === "default") return filtered;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "time":
+          return dir * (Date.parse(a.time || "") - Date.parse(b.time || ""));
+        case "event":
+          return dir * a.event.localeCompare(b.event);
+        case "status":
+          return dir * a.status.localeCompare(b.status);
+        case "details":
+          return dir * a.details.localeCompare(b.details);
+        default:
+          return 0;
+      }
+    });
+  }, [events, filter, eventTypeFilter, search, sortBy, sortDir]);
   const { page, setPage, pageSize, pageItems: pagedEvents, total } = usePagination(filteredEvents, 10);
 
   const isUsbConnected = usbState === "connected";
@@ -110,46 +178,115 @@ export default function HardwareMonitoring() {
         </div>
       </Card>
 
-      <Card className="!p-4 sm:!p-5">
-        <div className="mb-3 inline-flex rounded-xl bg-[#f1f4f1] p-1" role="group" aria-label="Filter hardware events">
-          {(["All", "Success", "Failure"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={filter === option}
-              onClick={() => setFilter(option)}
-              className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${filter === option ? "bg-white text-[#3d4a41] shadow-sm" : "text-[#8fa394] hover:text-[#3d4a41]"}`}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
+      <Card className="min-w-0 overflow-hidden p-0">
+        <TableFilterBar
+          primaryLeft={
+            <Tabs
+              tabs={["All", "Success", "Failure"]}
+              value={filter}
+              onChange={(v) => { setFilter(v as EventFilter); setPage(1); }}
+            />
+          }
+          search={{
+            value: search,
+            onChange: (v) => { setSearch(v); setPage(1); },
+            placeholder: "Search events, details...",
+          }}
+          filters={
+            eventTypeOptions.length > 0
+              ? [
+                  {
+                    label: "Event",
+                    value: eventTypeFilter,
+                    onChange: (v) => { setEventTypeFilter(v); setPage(1); },
+                    options: [
+                      { label: "All Events", value: "All" },
+                      ...eventTypeOptions.map((ev) => ({ label: ev, value: ev })),
+                    ],
+                  },
+                ]
+              : []
+          }
+          sort={{
+            value: sortBy === "default" ? "default" : `${sortBy}:${sortDir}`,
+            onChange: (val) => {
+              if (val === "default") {
+                setSortBy("default");
+                setSortDir("desc");
+              } else {
+                const [f, d] = val.split(":") as [Exclude<typeof sortBy, "default">, "asc" | "desc"];
+                setSortBy(f);
+                setSortDir(d);
+              }
+              setPage(1);
+            },
+            options: [
+              { label: "Default Order", value: "default" },
+              { label: "Time (Newest)", value: "time:desc" },
+              { label: "Time (Oldest)", value: "time:asc" },
+              { label: "Event (A–Z)", value: "event:asc" },
+              { label: "Status (A–Z)", value: "status:asc" },
+            ],
+          }}
+          countText={`${filteredEvents.length} of ${events.length}`}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+        />
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] border-separate border-spacing-0 text-left">
+          <table className="w-full min-w-[720px] border-collapse text-left">
             <thead>
-              <tr className="bg-[#f8faf8] text-[9px] uppercase tracking-wide text-[#9aaba0]">
-                <th className="px-3 py-2.5 font-medium" style={{ borderBottom: "1px solid #edf0ed" }}>Time</th>
-                <th className="px-3 py-2.5 font-medium" style={{ borderBottom: "1px solid #edf0ed" }}>Event</th>
-                <th className="px-3 py-2.5 font-medium" style={{ borderBottom: "1px solid #edf0ed" }}>Status</th>
-                <th className="px-3 py-2.5 font-medium" style={{ borderBottom: "1px solid #edf0ed" }}>Details</th>
+              <tr
+                className="border-b text-[11px] font-semibold uppercase tracking-wide"
+                style={{ borderColor: "#eef1ef", background: "#fafbfa", color: "#8fa394" }}
+              >
+                <SortableTh label="Time" active={sortBy === "time"} dir={sortDir} onClick={() => handleSort("time")} className="px-5 py-2.5 font-semibold whitespace-nowrap" />
+                <SortableTh label="Event" active={sortBy === "event"} dir={sortDir} onClick={() => handleSort("event")} className="px-4 py-2.5 font-semibold whitespace-nowrap" />
+                <SortableTh label="Details" active={sortBy === "details"} dir={sortDir} onClick={() => handleSort("details")} className="px-4 py-2.5 font-semibold whitespace-nowrap" />
+                <SortableTh label="Status" active={sortBy === "status"} dir={sortDir} onClick={() => handleSort("status")} align="right" className="px-5 py-2.5 font-semibold whitespace-nowrap" />
               </tr>
             </thead>
             <tbody>
-              {loading && events.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-[12px] text-[#8fa394]">Loading hardware events...</td></tr>}
-              {!loading && filteredEvents.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-[12px] text-[#8fa394]">No hardware events for this filter.</td></tr>}
+              {loading && events.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-5 py-8 text-center text-[13px] text-[#8fa394]">
+                    Loading hardware events...
+                  </td>
+                </tr>
+              )}
+              {!loading && filteredEvents.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-5 py-8 text-center text-[13px] text-[#8fa394]">
+                    No hardware events found matching your criteria.
+                  </td>
+                </tr>
+              )}
               {pagedEvents.map((event) => (
-                <tr key={event.id} className="text-[10px] text-[#536258]">
-                  <td className="whitespace-nowrap px-3 py-2.5" style={{ borderBottom: "1px solid #edf0ed" }}>{event.time}</td>
-                  <td className="px-3 py-2.5" style={{ borderBottom: "1px solid #edf0ed" }}>{event.event}</td>
-                  <td className="px-3 py-2.5" style={{ borderBottom: "1px solid #edf0ed" }}><Badge tone={event.status === "Success" ? "green" : "red"} dot>{event.status}</Badge></td>
-                  <td className="px-3 py-2.5" style={{ borderBottom: "1px solid #edf0ed" }}>{event.details}</td>
+                <tr
+                  key={event.id}
+                  className="border-b text-[13px] transition-colors hover:bg-[#fafbfa]"
+                  style={{ borderColor: "#f2f4f2", color: "#3d4a41" }}
+                >
+                  <td className="whitespace-nowrap px-5 py-3 text-[12.5px] text-[#8fa394]">
+                    {event.time}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 font-medium text-[#111c14]">
+                    {event.event}
+                  </td>
+                  <td className="px-4 py-3 text-[12.5px] text-[#5a6b5e]">
+                    {event.details}
+                  </td>
+                  <td className="whitespace-nowrap px-5 py-3 text-right">
+                    <Badge tone={event.status === "Success" ? "green" : "red"} dot>
+                      {event.status}
+                    </Badge>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} itemLabel="events" className="mt-2" />
+        <TablePagination total={total} page={page} pageSize={pageSize} onPageChange={setPage} itemLabel="events" />
       </Card>
     </div>
   );
