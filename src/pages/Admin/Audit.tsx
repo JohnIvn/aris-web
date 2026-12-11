@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -230,6 +231,19 @@ const demoAuditLogs: AuditLog[] = [
 
 const AUDIT_PAGE_SIZE = 10;
 
+type SortField = "default" | "actor" | "type" | "stage" | "reference" | "time" | "result";
+type SortDir = "asc" | "desc";
+
+function parseLogTimestamp(log: AuditLog): number {
+  const candidates = [log.record?.reviewedAt?.split("·")[0]?.trim(), log.time];
+  for (const c of candidates) {
+    if (!c) continue;
+    const ms = Date.parse(c);
+    if (!Number.isNaN(ms)) return ms;
+  }
+  return 0;
+}
+
 export default function Audit() {
   const navigate = useNavigate();
   const { data: rawData, loading, error, reload } = useResource<AuditApiResponse | AuditLog[]>(
@@ -244,6 +258,10 @@ export default function Audit() {
   const [tab, setTab] = useState("All");
   const [typeFilter, setTypeFilter] = useState<"All" | "AR" | "DTR">("All");
   const [stageFilter, setStageFilter] = useState("All");
+  const [collegeFilter, setCollegeFilter] = useState("All");
+  const [periodFilter, setPeriodFilter] = useState("All");
+  const [sortBy, setSortBy] = useState<SortField>("default");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
@@ -277,23 +295,109 @@ export default function Audit() {
 
   const typeTabs = ["All", "AR", "DTR"];
 
+  const collegeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of logs) {
+      const c = l.record?.college?.trim();
+      if (c && c !== "—") set.add(c);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [logs]);
+
+  const periodOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of logs) {
+      const p = l.record?.period?.trim();
+      if (p) set.add(p);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [logs]);
+
   const normalizedSearch = search.trim().toLowerCase();
 
+  const handleSort = (field: Exclude<SortField, "default">) => {
+    if (sortBy === field) {
+      if (sortDir === "asc") {
+        setSortDir("desc");
+      } else {
+        setSortBy("default");
+        setSortDir("desc");
+      }
+    } else {
+      setSortBy(field);
+      setSortDir(field === "time" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    tab !== "All" ||
+    typeFilter !== "All" ||
+    stageFilter !== "All" ||
+    collegeFilter !== "All" ||
+    periodFilter !== "All" ||
+    sortBy !== "default" ||
+    normalizedSearch.length > 0;
+
+  const resetFilters = () => {
+    setTab("All");
+    setTypeFilter("All");
+    setStageFilter("All");
+    setCollegeFilter("All");
+    setPeriodFilter("All");
+    setSortBy("default");
+    setSortDir("desc");
+    setSearch("");
+    setPage(1);
+  };
+
   const rows = useMemo(() => {
-    return logs.filter((l) => {
+    const filtered = logs.filter((l) => {
       const matchesTab = tab === "All" || l.result === tab;
       const matchesType = typeFilter === "All" || l.type === typeFilter;
       const matchesStage =
         stageFilter === "All" || (l.stage && l.stage.toLowerCase() === stageFilter.toLowerCase());
+      const matchesCollege =
+        collegeFilter === "All" || (l.record?.college?.trim() ?? "") === collegeFilter;
+      const matchesPeriod =
+        periodFilter === "All" || (l.record?.period?.trim() ?? "") === periodFilter;
 
       const matchesSearch =
         !normalizedSearch ||
-        [l.actor, l.action, l.target, l.record.reference, l.record.college, l.stage || ""]
-          .some((val) => val.toLowerCase().includes(normalizedSearch));
+        [l.actor, l.action, l.target, l.record.reference, l.record.college, l.record.period, l.stage || ""]
+          .some((val) => val?.toLowerCase().includes(normalizedSearch));
 
-      return matchesTab && matchesType && matchesStage && matchesSearch;
+      return matchesTab && matchesType && matchesStage && matchesCollege && matchesPeriod && matchesSearch;
     });
-  }, [logs, tab, typeFilter, stageFilter, normalizedSearch]);
+
+    if (sortBy === "default") return filtered;
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "actor":
+          return dir * a.actor.localeCompare(b.actor);
+        case "type":
+          return dir * a.type.localeCompare(b.type);
+        case "stage": {
+          const orderDiff = (a.stage_order ?? 999) - (b.stage_order ?? 999);
+          if (orderDiff !== 0) return dir * orderDiff;
+          return dir * (a.stage || "").localeCompare(b.stage || "");
+        }
+        case "reference":
+          return dir * (a.record?.reference || "").localeCompare(b.record?.reference || "");
+        case "result":
+          return dir * a.result.localeCompare(b.result);
+        case "time": {
+          const diff = parseLogTimestamp(a) - parseLogTimestamp(b);
+          if (diff !== 0) return dir * diff;
+          return dir * a.time.localeCompare(b.time);
+        }
+        default:
+          return 0;
+      }
+    });
+  }, [logs, tab, typeFilter, stageFilter, collegeFilter, periodFilter, normalizedSearch, sortBy, sortDir]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / AUDIT_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -443,7 +547,7 @@ export default function Audit() {
         isOpen={!!selected}
         onClose={() => setSelected(null)}
         title={selected ? `${selected.log.type} Submission Detail · ${selected.log.record.reference}` : "Submission Detail"}
-        size="lg"
+        size={selected?.log.type === "AR" ? "full" : "lg"}
         align="left"
         fullScreenMobile
         portalToBody
@@ -567,34 +671,143 @@ export default function Audit() {
 
       {/* --- TABLE CARD --- */}
       <Card className="min-w-0 overflow-hidden p-0">
-        <div className="flex min-w-0 flex-col gap-3 border-b p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between" style={{ borderColor: "#eef1ef" }}>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Tabs tabs={tabs} value={tab} onChange={(value) => { setTab(value); setPage(1); }} />
-            <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
-              <Tabs tabs={typeTabs} value={typeFilter} onChange={(value) => { setTypeFilter(value as "All" | "AR" | "DTR"); setPage(1); }} />
+        <div className="border-b" style={{ borderColor: "#eef1ef" }}>
+          {/* Row 1: Primary status/type tabs + search */}
+          <div className="flex min-w-0 flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <Tabs tabs={tabs} value={tab} onChange={(value) => { setTab(value); setPage(1); }} />
+              <div className="w-full sm:w-auto [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
+                <Tabs tabs={typeTabs} value={typeFilter} onChange={(value) => { setTypeFilter(value as "All" | "AR" | "DTR"); setPage(1); }} />
+              </div>
             </div>
 
-            {/* Approval Stage Selector */}
-            <div className="flex items-center gap-1.5 ml-1">
-              <span className="text-[11.5px] uppercase font-semibold text-[#8fa394]">Stage:</span>
-              <select
-                value={stageFilter}
-                onChange={(e) => { setStageFilter(e.target.value); setPage(1); }}
-                className="text-[12px] font-medium py-1 px-2.5 rounded-lg border bg-white focus:outline-none"
-                style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
-              >
-                <option value="All">All Stages</option>
-                {stageChartData.map((stg) => (
-                  <option key={stg.name} value={stg.name}>
-                    {stg.code}: {stg.name} ({stg.ar + stg.dtr})
-                  </option>
-                ))}
-              </select>
+            <div className="w-full min-w-0 lg:w-72">
+              <SearchInput
+                placeholder="Search faculty, reference, stage..."
+                value={search}
+                onChange={(value) => { setSearch(value); setPage(1); }}
+                className="w-full"
+              />
             </div>
           </div>
 
-          <div className="w-full min-w-0 xl:w-auto">
-            <SearchInput placeholder="Search faculty, reference, stage..." value={search} onChange={(value) => { setSearch(value); setPage(1); }} className="w-full xl:w-64" />
+          {/* Row 2: Secondary filters + sort + summary */}
+          <div
+            className="flex flex-col gap-2.5 border-t px-3 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between"
+            style={{ borderColor: "#f2f4f2", background: "#fafbfa" }}
+          >
+            <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+              {/* Approval Stage Selector */}
+              <label className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#8fa394] whitespace-nowrap">
+                  Stage
+                </span>
+                <select
+                  value={stageFilter}
+                  onChange={(e) => { setStageFilter(e.target.value); setPage(1); }}
+                  className="h-8 flex-1 sm:flex-initial text-[12.5px] font-medium px-2.5 rounded-lg border bg-white focus:outline-none"
+                  style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                >
+                  <option value="All">All Stages</option>
+                  {stageChartData.map((stg) => (
+                    <option key={stg.name} value={stg.name}>
+                      {stg.code}: {stg.name} ({stg.ar + stg.dtr})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* College Filter */}
+              {collegeOptions.length > 0 && (
+                <label className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#8fa394] whitespace-nowrap">
+                    College
+                  </span>
+                  <select
+                    value={collegeFilter}
+                    onChange={(e) => { setCollegeFilter(e.target.value); setPage(1); }}
+                    className="h-8 flex-1 sm:flex-initial sm:max-w-[200px] text-[12.5px] font-medium px-2.5 rounded-lg border bg-white focus:outline-none"
+                    style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                  >
+                    <option value="All">All Colleges</option>
+                    {collegeOptions.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {/* Period Filter */}
+              {periodOptions.length > 0 && (
+                <label className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#8fa394] whitespace-nowrap">
+                    Period
+                  </span>
+                  <select
+                    value={periodFilter}
+                    onChange={(e) => { setPeriodFilter(e.target.value); setPage(1); }}
+                    className="h-8 flex-1 sm:flex-initial sm:max-w-[200px] text-[12.5px] font-medium px-2.5 rounded-lg border bg-white focus:outline-none"
+                    style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                  >
+                    <option value="All">All Periods</option>
+                    {periodOptions.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 lg:justify-end">
+              <label className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#8fa394] whitespace-nowrap">
+                  Sort
+                </span>
+                <select
+                  value={sortBy === "default" ? "default" : `${sortBy}:${sortDir}`}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "default") {
+                      setSortBy("default");
+                      setSortDir("desc");
+                    } else {
+                      const [f, d] = val.split(":") as [Exclude<SortField, "default">, SortDir];
+                      setSortBy(f);
+                      setSortDir(d);
+                    }
+                    setPage(1);
+                  }}
+                  className="h-8 text-[12.5px] font-medium px-2.5 rounded-lg border bg-white focus:outline-none"
+                  style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                >
+                  <option value="default">Default Order</option>
+                  <option value="time:desc">Time Logged (Newest)</option>
+                  <option value="time:asc">Time Logged (Oldest)</option>
+                  <option value="actor:asc">Faculty (A–Z)</option>
+                  <option value="actor:desc">Faculty (Z–A)</option>
+                  <option value="type:asc">Record Type (AR → DTR)</option>
+                  <option value="type:desc">Record Type (DTR → AR)</option>
+                  <option value="stage:asc">Stage (Lowest → Highest)</option>
+                  <option value="stage:desc">Stage (Highest → Lowest)</option>
+                  <option value="result:asc">Result (A–Z)</option>
+                  <option value="result:desc">Result (Z–A)</option>
+                </select>
+              </label>
+
+              <span className="text-[11.5px] font-medium text-[#8fa394] tabular-nums">
+                {rows.length} of {logs.length}
+              </span>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="h-8 text-[12px] font-semibold px-3 rounded-lg border border-[#e2e8e4] bg-white text-[#5a6b5e] hover:bg-[#f4f6f5] transition-colors cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -653,14 +866,41 @@ export default function Audit() {
             <div className="hidden min-w-0 overflow-x-auto lg:block">
               <div className="min-w-[980px]">
                 <div
-                  className="grid grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#b6c3ba] bg-[#fafbfa]"
+                  className="grid grid-cols-[1.8fr_0.9fr_1.8fr_1.8fr_0.9fr_1fr] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#8fa394] bg-[#fafbfa]"
                 >
-                  <span>Actor / Faculty</span>
-                  <span>Record Type</span>
-                  <span>Event &amp; Approval Stage</span>
-                  <span>Details &amp; Reference</span>
-                  <span>Time Logged</span>
-                  <span className="text-right">Result</span>
+                  {(
+                    [
+                      { field: "actor", label: "Actor / Faculty", align: "left" },
+                      { field: "type", label: "Record Type", align: "left" },
+                      { field: "stage", label: "Event & Approval Stage", align: "left" },
+                      { field: "reference", label: "Details & Reference", align: "left" },
+                      { field: "time", label: "Time Logged", align: "left" },
+                      { field: "result", label: "Result", align: "right" },
+                    ] as const
+                  ).map((col) => {
+                    const active = sortBy === col.field;
+                    return (
+                      <button
+                        key={col.field}
+                        type="button"
+                        onClick={() => handleSort(col.field)}
+                        className={`inline-flex items-center gap-1 uppercase tracking-wide transition-colors hover:text-[#111c14] cursor-pointer ${
+                          col.align === "right" ? "justify-end" : "justify-start"
+                        } ${active ? "text-[#111c14]" : ""}`}
+                      >
+                        <span>{col.label}</span>
+                        {active ? (
+                          sortDir === "asc" ? (
+                            <ArrowUp className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <ArrowDown className="w-3 h-3 shrink-0" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 shrink-0 opacity-50" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
                 {visibleRows.map(({ log, index }) => (
                   <button

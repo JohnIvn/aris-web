@@ -25,6 +25,11 @@ export type RecordPayload = {
   tasks?: string;
   notes?: string;
   attachment?: string;
+  exportFile?: {
+    name?: string;
+    mimetype?: string;
+    content?: string;
+  };
   reviewer: string;
   reviewedAt: string;
   remark: string;

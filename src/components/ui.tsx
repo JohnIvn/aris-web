@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { BRAND } from "@/config/navigation";
+import DocxViewer from "@/components/DocxViewer";
+import { base64ToBytes, triggerDocxDownload } from "@/services/reportFormatService";
 
 export function Card({
   children,
@@ -515,6 +517,11 @@ export type RecordPayload = {
   tasks?: string;
   notes?: string;
   attachment?: string;
+  exportFile?: {
+    name?: string;
+    mimetype?: string;
+    content?: string;
+  };
   reviewer: string;
   reviewedAt: string;
   remark: string;
@@ -813,6 +820,8 @@ export function SubmissionDetail({
         </DetailSection>
       )}
 
+      {type === "AR" && <ArDocumentPreviewSection record={r} />}
+
       <DetailSection title="Status & Review">
         <div className="space-y-3">
           <div className="flex items-center gap-2 flex-wrap">
@@ -828,6 +837,72 @@ export function SubmissionDetail({
         </div>
       </DetailSection>
     </div>
+  );
+}
+
+function ArDocumentPreviewSection({ record }: { record: RecordPayload }) {
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const content = record.exportFile?.content;
+  const fileName =
+    record.exportFile?.name ||
+    `${record.reference || "Accomplishment_Report"}.docx`;
+
+  const { bytes, decodeError } = useMemo(() => {
+    if (!content) return { bytes: null, decodeError: null };
+    try {
+      return { bytes: base64ToBytes(content), decodeError: null };
+    } catch {
+      return {
+        bytes: null,
+        decodeError: "Unable to decode the attached .docx preview.",
+      };
+    }
+  }, [content]);
+
+  const errorMessage = decodeError || renderError;
+
+  return (
+    <DetailSection title="Document Preview">
+      {!content ? (
+        <p className="text-[12.5px]" style={{ color: "#8fa394" }}>
+          No generated .docx preview is attached to this submission.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className="text-[12px] font-medium truncate"
+              style={{ color: "#5a6b5e" }}
+            >
+              {fileName}
+            </span>
+            <GhostButton
+              type="button"
+              onClick={() => triggerDocxDownload(fileName, content)}
+            >
+              Download .docx
+            </GhostButton>
+          </div>
+          {errorMessage ? (
+            <div
+              className="rounded-xl border px-3.5 py-2.5 text-[12.5px]"
+              style={{
+                background: "#fef2f2",
+                borderColor: "#fecaca",
+                color: "#991b1b",
+              }}
+            >
+              {errorMessage}
+            </div>
+          ) : (
+            <DocxViewer
+              bytes={bytes}
+              onError={(err) => setRenderError(err.message)}
+            />
+          )}
+        </div>
+      )}
+    </DetailSection>
   );
 }
 
