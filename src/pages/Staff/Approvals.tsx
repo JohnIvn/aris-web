@@ -1,10 +1,13 @@
 import { useState, useMemo } from "react";
+import { ArrowLeft } from "lucide-react";
 import { useAuth } from "@/app/authContext";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
 import { saveResource } from "@/services/dataSource";
 import {
+  ArDocumentPreviewSection,
   Card,
+  CardHeader,
   PageTitle,
   GhostButton,
   PrimaryButton,
@@ -907,6 +910,256 @@ export default function Approvals() {
     setShowExportSuccess(true);
   };
 
+  if (open && openStatus) {
+    const reviewPanel = (
+      <div className="space-y-4">
+        <div
+          className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 flex-wrap"
+          style={{ background: "#fafbfa", border: "1px solid #eef1ef" }}
+        >
+          <div className="flex items-center gap-2.5">
+            <Badge tone={openStatus.tone} dot>
+              {openStatus.label}
+            </Badge>
+            <span className="text-[12.5px]" style={{ color: "#5a6b5e" }}>
+              {openStatus.note}
+            </span>
+          </div>
+          <span className="text-[11.5px]" style={{ color: "#8fa394" }}>
+            Ref {open.reference} · filed {open.submitted}
+          </span>
+        </div>
+
+        {isResubmission && (
+          <div
+            className="flex items-center gap-2.5 px-4 py-3 rounded-2xl text-[12.5px] border"
+            style={{ background: "#edf7f1", borderColor: "#c2e7d3", color: "#1e623a" }}
+          >
+            <span className="w-2 h-2 rounded-full flex-shrink-0 animate-pulse" style={{ background: "#2f7043" }} />
+            <span className="font-semibold">Resubmitted Record:</span>
+            <span>The faculty member has resubmitted this report with corrections. You may review and proceed with it.</span>
+          </div>
+        )}
+
+        <StageProgress item={open} />
+
+        {accountingComputation && (
+          <div
+            className="p-3.5 rounded-2xl border flex items-center justify-between gap-3 flex-wrap"
+            style={{ background: "#fcf8f0", borderColor: "#f1e2c6" }}
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full" style={{ background: "#d99a2b" }} />
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-[#8a5b14]">
+                  Automatic Payroll Computation (Accounting Stage)
+                </p>
+              </div>
+              <p className="text-[12.5px] text-[#6e4e1a] mt-1 font-medium">
+                Rendered Duty Time: <strong>{accountingComputation.hours.toFixed(1)} hrs</strong> · Assumed Rate: <strong>₱{accountingComputation.rate}/hr</strong>
+              </p>
+              <p className="text-[11.5px] text-[#996515] mt-0.5">
+                Approving automatically computes and records this under Payroll Records.
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <p className="text-[11px] uppercase tracking-wide text-[#8a5b14] font-medium">Calculated Amount</p>
+              <p className="text-[22px] font-bold text-[#8a5b14] leading-tight mt-0.5">
+                ₱{accountingComputation.amount.toLocaleString()}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!canAct && (
+          <div
+            className="flex items-center gap-2.5 px-4 py-3 rounded-2xl text-[12.5px]"
+            style={{
+              background: openStatus.tone === "red" ? "#fbecec" : "#eaf4ee",
+              color: openStatus.tone === "red" ? "#c0392b" : "#2f7043",
+            }}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="w-4 h-4 flex-shrink-0"
+            >
+              {openStatus.tone === "red" ? (
+                <path d="M6 6l12 12M18 6L6 18" />
+              ) : (
+                <path d="M5 13l4 4L19 7" />
+              )}
+            </svg>
+            <span>
+              {open.status === "Approved"
+                ? "Fully approved — no further action needed."
+                : open.status === "Disapproved"
+                  ? `Disapproved at the ${open.stage} stage and returned to the faculty.`
+                  : openStatus.label === "Done"
+                    ? `Already approved by you — it is now with ${open.stage}.`
+                    : `Not yet at your stage — currently with ${open.stage}.`}
+            </span>
+          </div>
+        )}
+
+        <SubmissionDetail
+          record={open.record}
+          type={open.type}
+          status={open.status}
+          initials={initialsOf(open.faculty)}
+          colorIndex={open.currentStageIndex ?? (STAGES as readonly string[]).indexOf(open.stage)}
+          loggedAt={open.submitted}
+          event={open.event}
+          showDocumentPreview={false}
+        />
+
+        {canAct && (
+          <div
+            className="rounded-2xl border p-4 space-y-3"
+            style={{ borderColor: "#eef1ef", background: "#fafbfa" }}
+          >
+            <p className="text-[12px] font-bold" style={{ color: "#111c14" }}>
+              Review Decision
+            </p>
+            <textarea
+              value={remark}
+              onChange={(e) => setRemark(e.target.value)}
+              rows={2}
+              placeholder="Add a remark — required context when disapproving…"
+              className="w-full px-3 py-2 rounded-xl border text-[13px] outline-none resize-none bg-white"
+              style={{
+                borderColor: "#e8eeea",
+                color: "#111c14",
+              }}
+            />
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
+                {next
+                  ? `Approving forwards this to ${next.label}.`
+                  : "Final stage — approving clears it for payroll."}
+              </p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setPendingDecision({ item: open, action: "Disapprove" })}
+                  className="h-9 px-4 rounded-xl text-[13px] font-semibold border transition-colors hover:bg-[#fdf3f2] cursor-pointer"
+                  style={{
+                    borderColor: "#edc9c5",
+                    color: "#c0392b",
+                    background: "#fff",
+                  }}
+                >
+                  Disapprove &amp; return
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingDecision({ item: open, action: "Approve" })}
+                  className="h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-transform active:scale-[0.99] cursor-pointer"
+                  style={{ background: BRAND }}
+                >
+                  {isTerminal
+                    ? "Approve & Clear for Payroll"
+                    : next
+                      ? `Approve & forward to ${next.label}`
+                      : "Approve & clear"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+
+    return (
+      <div className="space-y-4 pb-6">
+        <PageTitle
+          title={`${open.type} Submission Detail · ${open.reference}`}
+          subtitle={`${open.faculty} · ${open.record.period}`}
+          action={
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge tone={openStatus.tone} dot>
+                {openStatus.label}
+              </Badge>
+              <GhostButton onClick={close}>
+                <ArrowLeft size={15} /> Back to Approvals
+              </GhostButton>
+            </div>
+          }
+        />
+
+        {open.type === "AR" ? (
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+            <Card className="min-w-0 p-4 sm:p-5 xl:col-span-5">
+              {reviewPanel}
+            </Card>
+            <Card className="min-w-0 p-4 sm:p-5 xl:sticky xl:top-4 xl:col-span-7">
+              <CardHeader
+                title="Document Preview"
+                titleColor="#111c14"
+                description="Rendered Word (.docx) Accomplishment Report."
+              />
+              <div className="mt-3">
+                <ArDocumentPreviewSection record={open.record} embedded />
+              </div>
+            </Card>
+          </div>
+        ) : (
+          <Card className="min-w-0 p-4 sm:p-5">
+            {reviewPanel}
+          </Card>
+        )}
+
+        {/* Confirmation Modal for approval decisions */}
+        <Modal
+          isOpen={!!pendingDecision}
+          onClose={() => setPendingDecision(null)}
+          title={pendingDecision?.action === "Approve" ? "Confirm Approval" : "Confirm Disapproval"}
+          icon={
+            <div
+              className={`w-14 h-14 rounded-full flex items-center justify-center ${
+                pendingDecision?.action === "Approve"
+                  ? "bg-[#eaf4ee] text-[#2f7043]"
+                  : "bg-[#fbecec] text-[#c0392b]"
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-7 h-7"
+              >
+                {pendingDecision?.action === "Approve" ? (
+                  <path d="M5 13l4 4L19 7" />
+                ) : (
+                  <path d="M6 6l12 12M18 6L6 18" />
+                )}
+              </svg>
+            </div>
+          }
+          actions={
+            <>
+              <GhostButton onClick={() => setPendingDecision(null)}>Cancel</GhostButton>
+              <PrimaryButton onClick={confirmDecision}>
+                {pendingDecision?.action === "Approve" ? "Yes, approve" : "Yes, disapprove"}
+              </PrimaryButton>
+            </>
+          }
+        >
+          {pendingDecision?.action === "Approve"
+            ? `Approve ${pendingDecision.item.type} ${pendingDecision.item.reference} for ${pendingDecision.item.faculty}?`
+            : `Disapprove ${pendingDecision?.item.type} ${pendingDecision?.item.reference} and return it to ${pendingDecision?.item.faculty} for correction?`}
+        </Modal>
+      </div>
+    );
+  }
+
   return (
     <div className="pb-4">
       {/* Page Title with Search and Export */}
@@ -1580,220 +1833,6 @@ export default function Approvals() {
         }
       >
         The approvals report has been successfully exported and downloaded to your computer.
-      </Modal>
-
-      {/* Review & Decide Modal */}
-      <Modal
-        isOpen={!!open}
-        onClose={close}
-        title={open ? `${open.faculty} · ${open.type}` : "Submission"}
-        size="lg"
-        align="left"
-        fullScreenMobile
-        actions={
-          canAct && open ? (
-            <div className="w-full space-y-3">
-              <textarea
-                value={remark}
-                onChange={(e) => setRemark(e.target.value)}
-                rows={2}
-                placeholder="Add a remark — required context when disapproving…"
-                className="w-full px-3 py-2 rounded-xl border text-[13px] outline-none resize-none"
-                style={{
-                  borderColor: "#e8eeea",
-                  color: "#111c14",
-                  background: "#fafbfa",
-                }}
-              />
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
-                  {next
-                    ? `Approving forwards this to ${next.label}.`
-                    : "Final stage — approving clears it for payroll."}
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPendingDecision({ item: open, action: "Disapprove" })}
-                    className="h-9 px-4 rounded-xl text-[13px] font-semibold border transition-colors hover:bg-[#fdf3f2] cursor-pointer"
-                    style={{
-                      borderColor: "#edc9c5",
-                      color: "#c0392b",
-                      background: "#fff",
-                    }}
-                  >
-                    Disapprove &amp; return
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPendingDecision({ item: open, action: "Approve" })}
-                    className="h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-transform active:scale-[0.99] cursor-pointer"
-                    style={{ background: BRAND }}
-                  >
-                    {isTerminal
-                      ? "Approve & Clear for Payroll"
-                      : next
-                      ? `Approve & forward to ${next.label}`
-                      : "Approve & clear"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <GhostButton onClick={close}>Close</GhostButton>
-          )
-        }
-      >
-        {open && openStatus && (
-          <div className="space-y-3.5">
-            <div
-              className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 flex-wrap"
-              style={{ background: "#fafbfa", border: "1px solid #eef1ef" }}
-            >
-              <div className="flex items-center gap-2.5">
-                <Badge tone={openStatus.tone} dot>
-                  {openStatus.label}
-                </Badge>
-                <span className="text-[12.5px]" style={{ color: "#5a6b5e" }}>
-                  {openStatus.note}
-                </span>
-              </div>
-              <span className="text-[11.5px]" style={{ color: "#b6c3ba" }}>
-                Ref {open.reference} · filed {open.submitted}
-              </span>
-            </div>
-
-            {isResubmission && (
-              <div
-                className="flex items-center gap-2.5 px-4 py-3 rounded-2xl text-[12.5px] border"
-                style={{ background: "#edf7f1", borderColor: "#c2e7d3", color: "#1e623a" }}
-              >
-                <span className="w-2 h-2 rounded-full flex-shrink-0 animate-pulse" style={{ background: "#2f7043" }} />
-                <span className="font-semibold">Resubmitted Record:</span>
-                <span>The faculty member has resubmitted this report with corrections. You may review and proceed with it.</span>
-              </div>
-            )}
-
-            <StageProgress item={open} />
-
-            {accountingComputation && (
-              <div
-                className="p-3.5 rounded-2xl border flex items-center justify-between gap-3 flex-wrap"
-                style={{ background: "#fcf8f0", borderColor: "#f1e2c6" }}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full" style={{ background: "#d99a2b" }} />
-                    <p className="text-[11px] uppercase tracking-wider font-semibold text-[#8a5b14]">
-                      Automatic Payroll Computation (Accounting Stage)
-                    </p>
-                  </div>
-                  <p className="text-[12.5px] text-[#6e4e1a] mt-1 font-medium">
-                    Rendered Duty Time: <strong>{accountingComputation.hours.toFixed(1)} hrs</strong> · Assumed Rate: <strong>₱{accountingComputation.rate}/hr</strong>
-                  </p>
-                  <p className="text-[11.5px] text-[#996515] mt-0.5">
-                    Approving automatically computes and records this under Payroll Records.
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="text-[11px] uppercase tracking-wide text-[#8a5b14] font-medium">Calculated Amount</p>
-                  <p className="text-[22px] font-bold text-[#8a5b14] leading-tight mt-0.5">
-                    ₱{accountingComputation.amount.toLocaleString()}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {!canAct && (
-              <div
-                className="flex items-center gap-2.5 px-4 py-3 rounded-2xl text-[12.5px]"
-                style={{
-                  background: openStatus.tone === "red" ? "#fbecec" : "#eaf4ee",
-                  color: openStatus.tone === "red" ? "#c0392b" : "#2f7043",
-                }}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="w-4 h-4 flex-shrink-0"
-                >
-                  {openStatus.tone === "red" ? (
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  ) : (
-                    <path d="M5 13l4 4L19 7" />
-                  )}
-                </svg>
-                <span>
-                  {open.status === "Approved"
-                    ? "Fully approved — no further action needed."
-                    : open.status === "Disapproved"
-                      ? `Disapproved at the ${open.stage} stage and returned to the faculty.`
-                      : openStatus.label === "Done"
-                        ? `Already approved by you — it is now with ${open.stage}.`
-                        : `Not yet at your stage — currently with ${open.stage}.`}
-                </span>
-              </div>
-            )}
-
-            <SubmissionDetail
-              record={open.record}
-              type={open.type}
-              status={open.status}
-              initials={initialsOf(open.faculty)}
-              colorIndex={open.currentStageIndex ?? (STAGES as readonly string[]).indexOf(open.stage)}
-              loggedAt={open.submitted}
-              event={open.event}
-            />
-          </div>
-        )}
-      </Modal>
-
-      {/* Confirmation Modal for approval decisions; rendered last to sit above the review overlay. */}
-      <Modal
-        isOpen={!!pendingDecision}
-        onClose={() => setPendingDecision(null)}
-        title={pendingDecision?.action === "Approve" ? "Confirm Approval" : "Confirm Disapproval"}
-        icon={
-          <div
-            className={`w-14 h-14 rounded-full flex items-center justify-center ${
-              pendingDecision?.action === "Approve"
-                ? "bg-[#eaf4ee] text-[#2f7043]"
-                : "bg-[#fbecec] text-[#c0392b]"
-            }`}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-7 h-7"
-            >
-              {pendingDecision?.action === "Approve" ? (
-                <path d="M5 13l4 4L19 7" />
-              ) : (
-                <path d="M6 6l12 12M18 6L6 18" />
-              )}
-            </svg>
-          </div>
-        }
-        actions={
-          <>
-            <GhostButton onClick={() => setPendingDecision(null)}>Cancel</GhostButton>
-            <PrimaryButton onClick={confirmDecision}>
-              {pendingDecision?.action === "Approve" ? "Yes, approve" : "Yes, disapprove"}
-            </PrimaryButton>
-          </>
-        }
-      >
-        {pendingDecision?.action === "Approve"
-          ? `Approve ${pendingDecision.item.type} ${pendingDecision.item.reference} for ${pendingDecision.item.faculty}?`
-          : `Disapprove ${pendingDecision?.item.type} ${pendingDecision?.item.reference} and return it to ${pendingDecision?.item.faculty} for correction?`}
       </Modal>
     </div>
   );
