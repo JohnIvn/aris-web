@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useResource } from "@/hooks/useResource";
+import { apiClient } from "@/services/apiClient";
 import { saveResource } from "@/services/dataSource";
 import {
   Card,
@@ -43,6 +44,72 @@ function formatRelativeTime(value: string) {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} hr ago`;
   return `${Math.floor(hours / 24)} days ago`;
+}
+
+type ProfessorSqlRow = {
+  rowNumber: number;
+  employee_id: string;
+  username: string;
+  firstname: string;
+  middlename: string;
+  lastname: string;
+  email: string;
+  department: string;
+  position: string;
+  phone: string;
+  address: string;
+};
+
+type ProfessorSqlValidationRow = {
+  index: number;
+  row_number: number;
+  action: "new" | "error";
+  errors: Record<string, string[]>;
+  warnings: string[];
+};
+
+type ProfessorSqlValidation = {
+  rows: ProfessorSqlValidationRow[];
+  validCount: number;
+  invalidCount: number;
+};
+
+const SAMPLE_PROFESSOR_SQL = `-- Sample SQL for importing professor records into user_professors
+-- Passwords must be 8-15 characters with an uppercase letter, number, and symbol.
+INSERT INTO user_professors (
+  employee_id,
+  username,
+  firstname,
+  middlename,
+  lastname,
+  email,
+  password,
+  department,
+  position
+) VALUES (
+  'PROF-2026-001',
+  'jdelacruz',
+  'Juan',
+  'Santos',
+  'Dela Cruz',
+  'juan.delacruz@university.edu',
+  'Prof@2026!',
+  'Computer Science',
+  'Associate Professor'
+);
+`;
+
+function extractSqlImportError(error: unknown): string {
+  if (error && typeof error === "object" && "response" in error) {
+    const response = (error as { response?: { data?: { message?: unknown } } }).response;
+    const message = response?.data?.message;
+    if (typeof message === "string" && message.trim()) return message;
+    if (Array.isArray(message)) {
+      const joined = message.filter((item) => typeof item === "string").join(" ");
+      if (joined) return joined;
+    }
+  }
+  return error instanceof Error ? error.message : "SQL import failed.";
 }
 
 type DatabaseMetrics = {
@@ -272,6 +339,17 @@ export default function Database() {
   // Interactive action feedback
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  // SQL Professor Import states
+  const [sqlText, setSqlText] = useState("");
+  const [sqlFileName, setSqlFileName] = useState<string | null>(null);
+  const [sqlRows, setSqlRows] = useState<ProfessorSqlRow[]>([]);
+  const [sqlValidation, setSqlValidation] = useState<ProfessorSqlValidation | null>(null);
+  const [sqlImportOnlyValid, setSqlImportOnlyValid] = useState(false);
+  const [sqlBusy, setSqlBusy] = useState(false);
+  const [sqlError, setSqlError] = useState("");
+  const [sqlComplete, setSqlComplete] = useState("");
+  const sqlFileInputRef = useRef<HTMLInputElement>(null);
   const { data: backupsList, setData: setBackupsList, loading: backupsLoading, error: backupsError } = useResource("/system/database/backups", initialBackups);
   const { data: healthChecks, setData: setHealthChecks } = useResource("/system/database/health-checks", initialHealthChecks);
   const { data: restoreLogData } = useResource("/system/database/restore-logs", restoreLogs);
@@ -320,7 +398,91 @@ export default function Database() {
     "Health & Diagnostics",
     "Restore Logs",
     "Backup Settings",
+    "SQL Import",
   ];
+
+  const resetSqlImport = () => {
+    setSqlRows([]);
+    setSqlValidation(null);
+    setSqlImportOnlyValid(false);
+    setSqlError("");
+    setSqlComplete("");
+  };
+
+  const handleSqlFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    resetSqlImport();
+    setSqlFileName(file.name);
+    const content = await file.text();
+    setSqlText(content);
+  };
+
+  const handleDownloadSampleSql = () => {
+    const blob = new Blob([SAMPLE_PROFESSOR_SQL], { type: "application/sql;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sample-professor-import.sql";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePreviewSqlImport = async () => {
+    if (!sqlText.trim()) {
+      setSqlError("Paste SQL statements or upload a .sql file first.");
+      return;
+    }
+    setSqlBusy(true);
+    setSqlError("");
+    setSqlComplete("");
+    setSqlValidation(null);
+    try {
+      const response = await apiClient.post<{
+        rows: ProfessorSqlRow[];
+        validation: ProfessorSqlValidation;
+      }>("/system/database/professors-sql/preview", { sql: sqlText });
+      setSqlRows(response.data.rows ?? []);
+      setSqlValidation(response.data.validation ?? null);
+    } catch (error) {
+      setSqlRows([]);
+      setSqlValidation(null);
+      setSqlError(extractSqlImportError(error));
+    } finally {
+      setSqlBusy(false);
+    }
+  };
+
+  const handleConfirmSqlImport = async () => {
+    if (!sqlText.trim() || !sqlValidation) return;
+    setSqlBusy(true);
+    setSqlError("");
+    setSqlComplete("");
+    try {
+      const response = await apiClient.post<{
+        inserted: number;
+        skipped: number;
+        validation: ProfessorSqlValidation;
+      }>(
+        "/system/database/professors-sql/import",
+        { sql: sqlText, import_only_valid: sqlImportOnlyValid },
+        { timeout: 60_000 },
+      );
+      setSqlComplete(
+        `Imported ${response.data.inserted} professor account(s); skipped ${response.data.skipped} row(s) with errors.`,
+      );
+      setSqlRows([]);
+      setSqlValidation(null);
+      setSqlImportOnlyValid(false);
+      setSqlText("");
+      setSqlFileName(null);
+    } catch (error) {
+      setSqlError(extractSqlImportError(error));
+    } finally {
+      setSqlBusy(false);
+    }
+  };
 
   const handleTriggerBackupConfirm = async () => {
     setShowBackupConfirm(false);
@@ -1079,6 +1241,243 @@ export default function Database() {
                 ))}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Tab 5: SQL Import (Professors) */}
+        {activeTab === "SQL Import" && (
+          <div className="w-full space-y-5 p-4 sm:p-6">
+            <div
+              className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between"
+              style={{ borderColor: "#eef1ef" }}
+            >
+              <div>
+                <h3 className="text-[14.5px] font-semibold" style={{ color: "#111c14" }}>
+                  Import Professor Data via SQL
+                </h3>
+                <p className="mt-0.5 text-[12.5px]" style={{ color: "#8fa394" }}>
+                  Upload a <code>.sql</code> file or paste <code>INSERT INTO user_professors (...) VALUES (...);</code> statements.
+                  Statements are parsed safely and validated before any accounts are created.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={sqlFileInputRef}
+                  type="file"
+                  accept=".sql,.txt"
+                  onChange={(event) => void handleSqlFileSelected(event)}
+                  className="hidden"
+                />
+                <GhostButton onClick={handleDownloadSampleSql} disabled={sqlBusy}>
+                  Download Sample SQL
+                </GhostButton>
+                <GhostButton
+                  onClick={() => sqlFileInputRef.current?.click()}
+                  disabled={sqlBusy}
+                >
+                  Upload .sql File
+                </GhostButton>
+              </div>
+            </div>
+
+            {sqlFileName && (
+              <p className="text-[12px]" style={{ color: "#5d6c62" }}>
+                Loaded file: <strong>{sqlFileName}</strong>
+              </p>
+            )}
+
+            <div className="space-y-2">
+              <label
+                htmlFor="professor-sql-input"
+                className="block text-[12px] font-semibold uppercase tracking-wide"
+                style={{ color: "#8fa394" }}
+              >
+                SQL Statements
+              </label>
+              <textarea
+                id="professor-sql-input"
+                value={sqlText}
+                onChange={(event) => {
+                  setSqlText(event.target.value);
+                  if (sqlValidation || sqlError || sqlComplete) {
+                    resetSqlImport();
+                  }
+                }}
+                rows={10}
+                spellCheck={false}
+                placeholder={SAMPLE_PROFESSOR_SQL}
+                className="w-full rounded-2xl border p-3.5 font-mono text-[12px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#3a7d4e]/30"
+                style={{
+                  borderColor: "#dce4de",
+                  background: "#fafbfa",
+                  color: "#111c14",
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {sqlValidation && (
+                  <>
+                    <Badge tone="green">{sqlValidation.validCount} valid</Badge>
+                    <Badge tone={sqlValidation.invalidCount ? "red" : "gray"}>
+                      {sqlValidation.invalidCount} error(s)
+                    </Badge>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {sqlText && (
+                  <GhostButton
+                    onClick={() => {
+                      setSqlText("");
+                      setSqlFileName(null);
+                      resetSqlImport();
+                    }}
+                    disabled={sqlBusy}
+                  >
+                    Clear
+                  </GhostButton>
+                )}
+                <PrimaryButton
+                  onClick={() => void handlePreviewSqlImport()}
+                  disabled={sqlBusy || !sqlText.trim()}
+                >
+                  {sqlBusy ? "Validating..." : "Validate & Preview"}
+                </PrimaryButton>
+              </div>
+            </div>
+
+            {sqlError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12.5px] text-red-800"
+              >
+                {sqlError}
+              </p>
+            )}
+
+            {sqlComplete && (
+              <p
+                role="status"
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[12.5px] text-emerald-800"
+              >
+                {sqlComplete}
+              </p>
+            )}
+
+            {sqlRows.length > 0 && sqlValidation && (
+              <div className="space-y-4">
+                <div className="overflow-auto rounded-2xl border border-[#e3eae5]">
+                  <table className="w-full min-w-[920px] text-left text-[11.5px]">
+                    <thead className="bg-[#f4f8f5] text-[#5d6c62]">
+                      <tr>
+                        {[
+                          "Status",
+                          "Row",
+                          "Employee ID",
+                          "Professor",
+                          "Email",
+                          "Username",
+                          "Department",
+                          "Position",
+                          "Validation Details",
+                        ].map((heading) => (
+                          <th key={heading} className="px-3 py-2.5 font-semibold">
+                            {heading}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sqlRows.map((row, index) => {
+                        const rowValidation = sqlValidation.rows.find(
+                          (item) => item.index === index + 1,
+                        );
+                        const errors = Object.entries(rowValidation?.errors ?? {});
+                        const warnings = rowValidation?.warnings ?? [];
+                        const fullName = [row.firstname, row.middlename, row.lastname]
+                          .filter(Boolean)
+                          .join(" ");
+
+                        return (
+                          <tr
+                            key={`${row.rowNumber}-${index}`}
+                            className={`border-t border-[#edf1ee] align-top ${
+                              errors.length
+                                ? "bg-red-50/60"
+                                : warnings.length
+                                  ? "bg-amber-50/60"
+                                  : ""
+                            }`}
+                          >
+                            <td className="whitespace-nowrap px-3 py-2.5">
+                              <Badge tone={errors.length ? "red" : "green"}>
+                                {errors.length ? "Error" : "Ready"}
+                              </Badge>
+                            </td>
+                            <td className="px-3 py-2.5">{index + 1}</td>
+                            <td className="px-3 py-2.5">{row.employee_id || "—"}</td>
+                            <td className="px-3 py-2.5">{fullName || "—"}</td>
+                            <td className="px-3 py-2.5">{row.email || "—"}</td>
+                            <td className="px-3 py-2.5">{row.username || "—"}</td>
+                            <td className="px-3 py-2.5">{row.department || "—"}</td>
+                            <td className="px-3 py-2.5">{row.position || "—"}</td>
+                            <td className="max-w-80 px-3 py-2.5">
+                              {errors.map(([field, messages]) =>
+                                messages.map((message, msgIdx) => (
+                                  <p key={`${field}-${msgIdx}`} className="text-red-800">
+                                    {field}: {message}
+                                  </p>
+                                )),
+                              )}
+                              {warnings.map((warning) => (
+                                <p key={warning} className="text-amber-800">
+                                  {warning}
+                                </p>
+                              ))}
+                              {errors.length === 0 && warnings.length === 0 && "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {sqlValidation.invalidCount > 0 && (
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e3eae5] bg-[#fafbfa] p-3 text-[12px] text-[#35443a]">
+                    <input
+                      type="checkbox"
+                      checked={sqlImportOnlyValid}
+                      onChange={(event) => setSqlImportOnlyValid(event.target.checked)}
+                      className="mt-0.5 accent-[#3a7d4e]"
+                    />
+                    <span>
+                      <strong>Import only valid rows</strong> — add{" "}
+                      {sqlValidation.validCount} valid row(s) and skip{" "}
+                      {sqlValidation.invalidCount} row(s) with errors.
+                    </span>
+                  </label>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 border-t border-[#edf1ee] pt-3">
+                  <GhostButton onClick={resetSqlImport} disabled={sqlBusy}>
+                    Cancel
+                  </GhostButton>
+                  <PrimaryButton
+                    onClick={() => void handleConfirmSqlImport()}
+                    disabled={
+                      sqlBusy ||
+                      sqlValidation.validCount === 0 ||
+                      (sqlValidation.invalidCount > 0 && !sqlImportOnlyValid)
+                    }
+                  >
+                    {sqlBusy ? "Importing..." : "Confirm SQL Import"}
+                  </PrimaryButton>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Card>
