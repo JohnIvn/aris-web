@@ -155,6 +155,11 @@ type MemberView = Professor & {
   active: boolean;
 };
 
+type AssignmentOption = {
+  value: string;
+  label: string;
+};
+
 type EntityType = "college" | "department" | "program" | "rank" | "course";
 
 const initialOverview: CurriculumOverview = {
@@ -370,6 +375,69 @@ function MembersFooter({ text, onClose }: { text: string; onClose: () => void })
     <div className="flex w-fit flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
       <span className="text-center text-[12px] text-[#8fa394] sm:text-left">{text}</span>
       <GhostButton onClick={onClose}>Close</GhostButton>
+    </div>
+  );
+}
+
+function AssignedProgramsSelector({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: AssignmentOption[];
+  onChange: (value: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const selectedValues = value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const selected = new Set(selectedValues);
+  const availableOptions = [
+    ...options,
+    ...selectedValues
+      .filter((item) => !options.some((option) => option.value === item))
+      .map((item) => ({ value: item, label: item })),
+  ];
+  const filteredOptions = availableOptions.filter((option) =>
+    `${option.value} ${option.label}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  const toggleOption = (optionValue: string) => {
+    const updated = selected.has(optionValue)
+      ? selectedValues.filter((item) => item !== optionValue)
+      : [...selectedValues, optionValue];
+    onChange(updated.join("\n"));
+  };
+
+  return (
+    <div className="space-y-2">
+      <input
+        type="search"
+        aria-label="Search academic programs"
+        placeholder="Search programs..."
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        className="h-10 w-full rounded-xl border px-3 text-[13px] outline-none focus:border-[#3a7d4e]"
+        style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+      />
+      <div className="max-h-44 space-y-1 overflow-y-auto rounded-xl border border-[#e2e8e4] p-2">
+      {availableOptions.length === 0 ? (
+        <p className="px-1 py-2 text-[12px] text-[#8fa394]">No academic programs are available to assign.</p>
+      ) : filteredOptions.length === 0 ? (
+        <p className="px-1 py-2 text-[12px] text-[#8fa394]">No programs match your search.</p>
+      ) : (
+        filteredOptions.map((option) => (
+          <label key={option.value} className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-[#3d4a41] hover:bg-[#f4f7f5]">
+            <input
+              type="checkbox"
+              checked={selected.has(option.value)}
+              onChange={() => toggleOption(option.value)}
+              className="mt-0.5 accent-[#3a7d4e]"
+            />
+            <span>{option.label}</span>
+          </label>
+        ))
+      )}
+      </div>
     </div>
   );
 }
@@ -914,6 +982,25 @@ export default function Curriculum() {
       .map((p) => p.name);
     return [...new Set([...fromDesc, ...fromProgTable])];
   }, [overview.programs]);
+
+  const programLabels = useMemo(
+    () => new Map(overview.programs.map((program) => [program.name, `${program.code} - ${program.name}`])),
+    [overview.programs],
+  );
+  const collegeAssignmentOptions = useMemo(
+    () => [...new Set(overview.departments.flatMap(getDeptPrograms))].map((name) => ({
+      value: name,
+      label: programLabels.get(name) || name,
+    })),
+    [overview.departments, getDeptPrograms, programLabels],
+  );
+  const departmentAssignmentOptions = useMemo(
+    () => overview.programs.map((program) => ({
+      value: program.name,
+      label: `${program.code} - ${program.name}`,
+    })),
+    [overview.programs],
+  );
 
   // Helper functions to get users/professors for ranks, courses
   const getRankMembers = (rank: AcademicRank) => {
@@ -2439,16 +2526,13 @@ export default function Curriculum() {
             <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
               Assigned Academic Programs / Offerings
             </label>
-            <textarea
-              placeholder={"e.g.\nBS Accountancy\nBS Business Administration, Major in Marketing Management\nBS Hospitality Management"}
+            <AssignedProgramsSelector
               value={collegeDesc}
-              onChange={(e) => setCollegeDesc(e.target.value)}
-              rows={4}
-              className="w-full p-3 rounded-xl border text-[13.5px] outline-none focus:border-[#3a7d4e] resize-none font-sans"
-              style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+              options={collegeAssignmentOptions}
+              onChange={setCollegeDesc}
             />
             <p className="text-[11.5px] text-[#8fa394] mt-1">
-              List the academic degree programs assigned to this college (e.g. BS Accountancy), one per line.
+              Select academic programs currently listed under departments.
             </p>
           </div>
         </div>
@@ -2520,16 +2604,13 @@ export default function Curriculum() {
             <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
               Assigned Academic Programs / Offerings
             </label>
-            <textarea
-              placeholder={"e.g.\nBachelor of Science in Information Technology\nBachelor of Science in Computer Science"}
+            <AssignedProgramsSelector
               value={deptDesc}
-              onChange={(e) => setDeptDesc(e.target.value)}
-              rows={4}
-              className="w-full p-3 rounded-xl border text-[13.5px] outline-none focus:border-[#3a7d4e] resize-none font-sans"
-              style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+              options={departmentAssignmentOptions}
+              onChange={setDeptDesc}
             />
             <p className="text-[11.5px] text-[#8fa394] mt-1">
-              List the academic degree programs assigned to this department, one per line.
+              Select academic programs from the program catalog.
             </p>
           </div>
         </div>
