@@ -365,21 +365,20 @@ export default function SoftwareMonitoring() {
         title="Software Monitoring"
         subtitle="Live subsystem health probes, endpoint performance, and HTTP telemetry."
         action={
-          <div className="flex items-center gap-2 flex-wrap">
-            <span title="Refresh software monitoring">
-              <GhostButton onClick={() => reload()}>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  className={`w-4 h-4 ${loading ? "animate-spin text-[#3a7d4e]" : ""}`}
-                >
-                  <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-                Refresh
-              </GhostButton>
-            </span>
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            
+            <GhostButton onClick={() => reload()}>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                className={`w-4 h-4 ${loading ? "animate-spin text-[#3a7d4e]" : ""}`}
+              >
+                <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              Refresh
+            </GhostButton>
             <GhostButton onClick={() => setShowExportConfirm(true)}>
               <svg
                 viewBox="0 0 24 24"

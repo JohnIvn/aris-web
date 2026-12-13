@@ -1,5 +1,5 @@
-
 import { useState, useMemo, useEffect, useRef } from "react";
+import { RefreshCw } from "lucide-react";
 import {
   Card,
   PageTitle,
@@ -140,7 +140,7 @@ export default function StaffProfMessages() {
   const { user } = useAuth();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const { data: contactsData } = useResource<Contact[]>("/support/contacts", fallbackContacts);
+  const { data: contactsData, reload: reloadContacts } = useResource<Contact[]>("/support/contacts", fallbackContacts);
   const { data: messagesData, setData: setMessagesData, reload: reloadMessages } =
     useResource<DirectMessage[]>("/support/messages", fallbackMessages);
 
@@ -159,6 +159,7 @@ export default function StaffProfMessages() {
   const [showSubject, setShowSubject] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
 
   // New conversation modal
   const [composeModalOpen, setComposeModalOpen] = useState(false);
@@ -202,10 +203,31 @@ export default function StaffProfMessages() {
     });
   }, [messagesData, selectedContact, user.id]);
 
-  // Scroll to bottom on new message
+  // Scroll to bottom on new message (and when the chat returns after a refresh)
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [threadMessages]);
+  }, [threadMessages, isRefreshingAll]);
+
+  // Manual Refresh button: shows the refreshing screen for at least 3 seconds
+  // (same behaviour as the Authenticator page).
+  const handleManualRefresh = async () => {
+    if (isRefreshingAll) return;
+
+    setIsRefreshingAll(true);
+    setError(null);
+
+    try {
+      await Promise.all([
+        Promise.resolve(reloadContacts()),
+        Promise.resolve(reloadMessages()),
+        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh messages.");
+    } finally {
+      setIsRefreshingAll(false);
+    }
+  };
 
   const handleSendMessage = async () => {
     if (!messageText.trim() || !selectedContact) return;
@@ -304,16 +326,26 @@ export default function StaffProfMessages() {
         title="Staff & Faculty Messaging"
         subtitle="Direct two-way messaging with university professors and support staff."
         action={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="grid grid-cols-2 w-full gap-2 xl:w-auto xl:flex">
             <GhostButton
-              onClick={reloadMessages}
-              className="w-full justify-center sm:w-auto"
+              onClick={() => void handleManualRefresh()}
+              disabled={isRefreshingAll}
+              className="group w-full justify-center sm:w-auto"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden
+                className={`w-4 h-4 transition-transform duration-300 ${
+                  isRefreshingAll ? "animate-spin" : "group-hover:rotate-180"
+                }`}
+              >
                 <path d="M23 4v6h-6M1 20v-6h6" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              Refresh
+              {isRefreshingAll ? "Refreshing..." : "Refresh"}
             </GhostButton>
             <PrimaryButton
               className="w-full justify-center sm:w-auto"
@@ -345,16 +377,51 @@ export default function StaffProfMessages() {
         </div>
       )}
 
-      {/* Main Two-Column Layout */}
+      {/* Refresh Loading Screen (same style as Authenticator) */}
+      {isRefreshingAll ? (
+        <div
+          className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-[#e7ece8] bg-white px-6 py-12 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#eaf4ee]">
+            <RefreshCw
+              size={30}
+              strokeWidth={1.8}
+              className="animate-spin text-[#3a7d4e]"
+              aria-hidden
+            />
+          </div>
+
+          <h2 className="text-[16px] font-semibold text-[#18251c]">
+            Refreshing Messages
+          </h2>
+
+          <p className="mt-2 max-w-[320px] text-[12px] leading-relaxed text-[#8fa394]">
+            Loading the latest contacts and conversations.
+            Please wait while we update the information.
+          </p>
+
+          <div className="mt-6 h-1 w-40 overflow-hidden rounded-full bg-[#eaf4ee]">
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-[#3a7d4e]" />
+          </div>
+
+          <span className="mt-3 text-[10px] font-medium text-[#8fa394]">
+            PLEASE WAIT...
+          </span>
+        </div>
+      ) : (
+      /* Main Two-Column Layout */
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[360px_1fr] lg:h-[calc(100vh-210px)] lg:min-h-[580px]">
         {/* Left Column: Directory & Conversations */}
         <Card className="p-0 flex flex-col overflow-hidden h-[360px] sm:h-[400px] lg:h-full">
           <div className="p-3 sm:p-4 border-b space-y-3" style={{ borderColor: "#eef1ef" }}>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
               <span className="text-[13px] font-semibold uppercase tracking-wider text-[#111c14]">
                 Directory ({filteredContacts.length})
               </span>
               <Tabs
+                className="grid sm:flex grid-cols-3 p-0 sm:p-0.5 w-full sm:w-fit"
                 tabs={["All", "Professors", "Staff"]}
                 value={roleFilter}
                 onChange={(t) => setRoleFilter(t as "All" | "Professors" | "Staff")}
@@ -600,6 +667,7 @@ export default function StaffProfMessages() {
           )}
         </Card>
       </div>
+      )}
 
       {/* NEW MESSAGE MODAL */}
       <Modal

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { RefreshCw } from "lucide-react";
 import {
   Avatar,
   Badge,
@@ -68,6 +69,7 @@ export default function Tickets() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
 
   // New Ticket Modal state
   const [newModalOpen, setNewModalOpen] = useState(false);
@@ -109,12 +111,30 @@ export default function Tickets() {
 
   useSupportRealtime(refreshTickets);
 
+  // Manual Refresh button: shows the refreshing screen for at least 3 seconds
+  // (same behaviour as the Authenticator page). Realtime updates stay silent.
+  const handleManualRefresh = useCallback(async () => {
+    if (isRefreshingAll) return;
+
+    setIsRefreshingAll(true);
+    setSaveError(null);
+
+    try {
+      await Promise.all([
+        refreshTickets(),
+        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    } finally {
+      setIsRefreshingAll(false);
+    }
+  }, [isRefreshingAll, refreshTickets]);
+
   // Scroll only the message container internally without scrolling the window or main layout
   useEffect(() => {
     if (messagesContainerRef.current) {
       messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
     }
-  }, [selectedTicket?.id, selectedTicket?.messages?.length]);
+  }, [selectedTicket?.id, selectedTicket?.messages?.length, isRefreshingAll]);
 
   const updateTicket = async (updatedTicket: Ticket) => {
     setSaveError(null);
@@ -186,13 +206,26 @@ export default function Tickets() {
         title={isAdmin ? "Support Tickets" : "My Tickets"}
         subtitle={isAdmin ? "Review and respond to support tickets from staff and faculty." : "Track your support requests and replies."}
         action={
-          <div className="flex items-center gap-2">
-            <GhostButton onClick={() => void refreshTickets()}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton
+              className="group"
+              onClick={() => void handleManualRefresh()}
+              disabled={loading || isRefreshingAll}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden
+                className={`w-4 h-4 transition-transform duration-300 ${
+                  isRefreshingAll ? "animate-spin" : "group-hover:rotate-180"
+                }`}
+              >
                 <path d="M23 4v6h-6M1 20v-6h6" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              Refresh
+              {isRefreshingAll ? "Refreshing..." : "Refresh"}
             </GhostButton>
             <PrimaryButton onClick={() => { setNewModalOpen(true); setCreateError(null); }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
@@ -215,12 +248,46 @@ export default function Tickets() {
         </div>
       )}
 
-      {/* Main Two-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 h-[calc(100vh-210px)] min-h-[580px]">
+      {/* Refresh Loading Screen (same style as Authenticator) */}
+      {isRefreshingAll ? (
+        <div
+          className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-[#e7ece8] bg-white px-6 py-12 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#eaf4ee]">
+            <RefreshCw
+              size={30}
+              strokeWidth={1.8}
+              className="animate-spin text-[#3a7d4e]"
+              aria-hidden
+            />
+          </div>
+
+          <h2 className="text-[16px] font-semibold text-[#18251c]">
+            Refreshing Tickets
+          </h2>
+
+          <p className="mt-2 max-w-[320px] text-[12px] leading-relaxed text-[#8fa394]">
+            Loading the latest tickets and replies.
+            Please wait while we update the information.
+          </p>
+
+          <div className="mt-6 h-1 w-40 overflow-hidden rounded-full bg-[#eaf4ee]">
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-[#3a7d4e]" />
+          </div>
+
+          <span className="mt-3 text-[10px] font-medium text-[#8fa394]">
+            PLEASE WAIT...
+          </span>
+        </div>
+      ) : (
+      /* Main Two-Column Layout */
+      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 lg:h-[calc(100vh-210px)] lg:min-h-[580px]">
         {/* Left Column: Tickets Directory */}
-        <Card className="flex flex-col overflow-hidden h-full" style={{ padding: 0 }}>
+        <Card className="flex flex-col overflow-hidden h-[340px] lg:h-full" style={{ padding: 0 }}>
           <div className="p-4 border-b space-y-3" style={{ borderColor: "#eef1ef" }}>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[13px] font-semibold uppercase tracking-wider text-[#111c14]">
                 Tickets ({filteredTickets.length})
               </span>
@@ -251,7 +318,14 @@ export default function Tickets() {
               return (
                 <div
                   key={ticket.id}
-                  onClick={() => { setSelectedId(ticket.id); setSaveError(null); setConfirmOpen(false); }}
+                  onClick={() => {
+                    setSelectedId(ticket.id);
+                    setSaveError(null);
+                    setConfirmOpen(false);
+                    if (window.matchMedia("(max-width: 1023px)").matches) {
+                      messagesContainerRef.current?.parentElement?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }
+                  }}
                   className={`flex items-start gap-3 p-3.5 transition-colors cursor-pointer ${
                     isSelected ? "bg-[#f0f7f2] border-l-4 border-l-[#3a7d4e]" : "hover:bg-[#fafbfa]"
                   }`}
@@ -293,11 +367,11 @@ export default function Tickets() {
         </Card>
 
         {/* Right Column: Chat Conversation Stream */}
-        <Card className="flex flex-col overflow-hidden h-full" style={{ padding: 0 }}>
+        <Card className="flex flex-col overflow-hidden h-[75vh] min-h-[480px] lg:h-full lg:min-h-0" style={{ padding: 0 }}>
           {selectedTicket ? (
             <>
               {/* Active Ticket Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b bg-[#fafbfa]" style={{ borderColor: "#eef1ef" }}>
+              <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4 border-b bg-[#fafbfa]" style={{ borderColor: "#eef1ef" }}>
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar
                     initials={selectedTicket.requester.slice(0, 2).toUpperCase()}
@@ -306,7 +380,7 @@ export default function Tickets() {
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-[15.5px] font-bold text-[#111c14] truncate">{selectedTicket.title}</h2>
+                      <h2 className="text-[15.5px] font-bold text-[#111c14] break-words sm:truncate">{selectedTicket.title}</h2>
                       <Badge tone={selectedTicket.status === "Open" ? "blue" : "gray"}>{selectedTicket.status}</Badge>
                     </div>
                     <p className="text-[12px] text-[#8fa394] mt-0.5">
@@ -319,7 +393,7 @@ export default function Tickets() {
                   <button
                     type="button"
                     onClick={() => setConfirmOpen(true)}
-                    className="shrink-0 h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white transition hover:opacity-90"
+                    className="w-full sm:w-auto shrink-0 h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white transition hover:opacity-90"
                     style={{ background: selectedTicket.status === "Open" ? "#3a7d4e" : "#5a6b5e" }}
                   >
                     {selectedTicket.status === "Open" ? "Close Ticket" : "Reopen Ticket"}
@@ -330,7 +404,7 @@ export default function Tickets() {
               {/* Message Stream */}
               <div
                 ref={messagesContainerRef}
-                className="flex-1 overflow-y-auto p-6 space-y-4 bg-white"
+                className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-white"
               >
                 {/* Initial Ticket Description Card */}
                 {selectedTicket.description && (
@@ -361,7 +435,7 @@ export default function Tickets() {
                       </div>
 
                       <div
-                        className={`max-w-[75%] rounded-2xl p-3.5 text-[13px] leading-relaxed shadow-sm ${
+                        className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-3.5 text-[13px] leading-relaxed shadow-sm ${
                           fromAdmin
                             ? "bg-[#3a7d4e] text-white rounded-tr-sm"
                             : "bg-[#f4f6f5] text-[#111c14] rounded-tl-sm border border-[#eef1ef]"
@@ -375,20 +449,20 @@ export default function Tickets() {
               </div>
 
               {/* Message Composer Footer */}
-              <form onSubmit={sendReply} className="p-4 border-t bg-[#fafbfa] flex items-center gap-2" style={{ borderColor: "#eef1ef" }}>
+              <form onSubmit={sendReply} className="p-3 sm:p-4 border-t bg-[#fafbfa] flex items-center gap-2" style={{ borderColor: "#eef1ef" }}>
                 <input
                   id="ticket-reply"
                   value={reply}
                   onChange={(event) => setReply(event.target.value)}
                   placeholder={selectedTicket.status === "Open" ? "Type your response here..." : "Reopen this ticket to reply"}
                   disabled={selectedTicket.status === "Closed"}
-                  className="flex-1 h-10 px-3.5 rounded-xl border bg-white text-[13px] text-[#111c14] outline-none placeholder:text-[#8fa394] focus:border-[#3a7d4e] disabled:bg-[#f4f6f5]"
+                  className="flex-1 min-w-0 h-10 px-3.5 rounded-xl border bg-white text-[16px] sm:text-[13px] text-[#111c14] outline-none placeholder:text-[#8fa394] focus:border-[#3a7d4e] disabled:bg-[#f4f6f5]"
                   style={{ borderColor: "#e2e8e4" }}
                 />
                 <button
                   type="submit"
                   disabled={selectedTicket.status === "Closed" || !reply.trim()}
-                  className="h-10 px-4 rounded-xl flex items-center gap-2 text-[13px] font-semibold text-white transition disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="shrink-0 h-10 px-3 sm:px-4 rounded-xl flex items-center gap-2 text-[13px] font-semibold text-white transition disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ background: BRAND }}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
@@ -405,6 +479,7 @@ export default function Tickets() {
           )}
         </Card>
       </div>
+      )}
 
       {/* Confirm Status Change Modal */}
       <Modal

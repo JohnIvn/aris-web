@@ -381,15 +381,17 @@ export function Toggle({
 export function Tabs({
   tabs,
   value,
+  className,
   onChange,
 }: {
   tabs: string[];
   value: string;
+  className?: string;
   onChange: (v: string) => void;
 }) {
   return (
     <div
-      className="flex gap-1 p-0.5 rounded-xl w-fit"
+      className={`flex gap-1 p-0.5 rounded-xl w-fit ${className}`}
       style={{ background: "#f0f2f0" }}
     >
       {tabs.map((t) => (
