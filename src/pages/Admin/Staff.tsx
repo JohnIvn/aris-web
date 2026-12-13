@@ -509,6 +509,29 @@ export default function Staff() {
   const [importComplete, setImportComplete] = useState("");
   const importFileInput = useRef<HTMLInputElement>(null);
 
+  // Mobile tab strip scroll hints
+  const tabsScrollRef = useRef<HTMLDivElement>(null);
+  const [tabsEdge, setTabsEdge] = useState({ left: false, right: false });
+  const updateTabsEdge = () => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const next = {
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    };
+    setTabsEdge((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+  };
+  const scrollTabs = (direction: 1 | -1) => {
+    tabsScrollRef.current?.scrollBy({ left: direction * 160, behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    updateTabsEdge();
+    window.addEventListener("resize", updateTabsEdge);
+    return () => window.removeEventListener("resize", updateTabsEdge);
+    
+  }, [tab]);
+
   const {
     data: resourceStaff,
     setData: setResourceStaff,
@@ -1166,8 +1189,38 @@ export default function Staff() {
       <Card className="min-w-0 overflow-hidden p-0">
         <TableFilterBar
           primaryLeft={
-            <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
-              <Tabs tabs={tabs} value={tab} onChange={setTab} />
+            <div className="relative min-w-0 max-w-full">
+              <div
+                ref={tabsScrollRef}
+                onScroll={updateTabsEdge}
+                className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap"
+              >
+                <Tabs tabs={tabs} value={tab} onChange={setTab} />
+              </div>
+              {tabsEdge.left && (
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex w-12 items-center justify-start bg-gradient-to-r from-white via-white/90 to-transparent lg:hidden">
+                  <button
+                    type="button"
+                    aria-label="Scroll tabs left"
+                    onClick={() => scrollTabs(-1)}
+                    className="pointer-events-auto ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[#dce4de] bg-white text-[#2f7043] shadow-sm active:bg-[#eaf4ee]"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-3.5 w-3.5"><polyline points="15 18 9 12 15 6" /></svg>
+                  </button>
+                </div>
+              )}
+              {tabsEdge.right && (
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-white via-white/90 to-transparent lg:hidden">
+                  <button
+                    type="button"
+                    aria-label="Scroll tabs right"
+                    onClick={() => scrollTabs(1)}
+                    className="pointer-events-auto mr-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[#dce4de] bg-white text-[#2f7043] shadow-sm active:bg-[#eaf4ee]"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-3.5 w-3.5"><polyline points="9 18 15 12 9 6" /></svg>
+                  </button>
+                </div>
+              )}
             </div>
           }
           search={{

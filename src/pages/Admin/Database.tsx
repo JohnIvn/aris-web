@@ -350,6 +350,22 @@ export default function Database() {
   const [sqlError, setSqlError] = useState("");
   const [sqlComplete, setSqlComplete] = useState("");
   const sqlFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Mobile tab strip scroll hints
+  const tabsScrollRef = useRef<HTMLDivElement>(null);
+  const [tabsEdge, setTabsEdge] = useState({ left: false, right: false });
+  const updateTabsEdge = () => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const next = {
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    };
+    setTabsEdge((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+  };
+  const scrollTabs = (direction: 1 | -1) => {
+    tabsScrollRef.current?.scrollBy({ left: direction * 160, behavior: "smooth" });
+  };
   const { data: backupsList, setData: setBackupsList, loading: backupsLoading, error: backupsError } = useResource("/system/database/backups", initialBackups);
   const { data: healthChecks, setData: setHealthChecks } = useResource("/system/database/health-checks", initialHealthChecks);
   const { data: restoreLogData } = useResource("/system/database/restore-logs", restoreLogs);
@@ -374,6 +390,12 @@ export default function Database() {
     setCrossRegionEnabled(backupSettings.crossRegionEnabled);
     setPointInTimeEnabled(backupSettings.pointInTimeEnabled);
   }, [backupSettings]);
+
+  useEffect(() => {
+    updateTabsEdge();
+    window.addEventListener("resize", updateTabsEdge);
+    return () => window.removeEventListener("resize", updateTabsEdge);
+  }, [activeTab]);
 
   const updateBackupSetting = async (
     key: "autoBackupEnabled" | "crossRegionEnabled" | "pointInTimeEnabled",
@@ -594,7 +616,7 @@ export default function Database() {
         title="Database & Backup Management"
         subtitle="Monitor cluster health, automated integrity checks, point-in-time snapshots, and restoration logs."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <GhostButton onClick={() => setShowDiagConfirm(true)}>
               <svg
                 viewBox="0 0 24 24"
@@ -722,17 +744,17 @@ export default function Database() {
       {/* Action Notification Banner */}
       {bannerMessage && (
         <div
-          className="mb-4 p-3.5 rounded-2xl flex items-center justify-between text-[13px] font-medium transition-all"
+          className="mb-4 p-3.5 rounded-2xl flex items-center justify-between gap-3 text-[13px] font-medium transition-all"
           style={{
             background: "#eaf4ee",
             color: "#2f7043",
             border: "1px solid #c8e6d2",
           }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             {isProcessing ? (
               <svg
-                className="animate-spin w-4 h-4 text-[#2f7043]"
+                className="animate-spin w-4 h-4 flex-shrink-0 text-[#2f7043]"
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
@@ -757,17 +779,17 @@ export default function Database() {
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
-                className="w-4.5 h-4.5"
+                className="w-4.5 h-4.5 flex-shrink-0"
               >
                 <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
                 <polyline points="22 4 12 14.01 9 11.01" />
               </svg>
             )}
-            <span>{bannerMessage}</span>
+            <span className="min-w-0 break-words">{bannerMessage}</span>
           </div>
           <button
             onClick={() => setBannerMessage(null)}
-            className="text-[#2f7043] opacity-70 hover:opacity-100 text-xs"
+            className="flex-shrink-0 text-[#2f7043] opacity-70 hover:opacity-100 text-xs"
           >
             Dismiss
           </button>
@@ -805,8 +827,38 @@ export default function Database() {
       <Card className="min-w-0 overflow-hidden p-0">
         <TableFilterBar
           primaryLeft={
-            <div className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
-              <Tabs tabs={tabs} value={activeTab} onChange={setActiveTab} />
+            <div className="relative min-w-0 max-w-full">
+              <div
+                ref={tabsScrollRef}
+                onScroll={updateTabsEdge}
+                className="min-w-0 overflow-x-auto [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap"
+              >
+                <Tabs tabs={tabs} value={activeTab} onChange={setActiveTab} />
+              </div>
+              {tabsEdge.left && (
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex w-12 items-center justify-start bg-gradient-to-r from-white via-white/90 to-transparent lg:hidden">
+                  <button
+                    type="button"
+                    aria-label="Scroll tabs left"
+                    onClick={() => scrollTabs(-1)}
+                    className="pointer-events-auto ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[#dce4de] bg-white text-[#2f7043] shadow-sm active:bg-[#eaf4ee]"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-3.5 w-3.5"><polyline points="15 18 9 12 15 6" /></svg>
+                  </button>
+                </div>
+              )}
+              {tabsEdge.right && (
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-white via-white/90 to-transparent lg:hidden">
+                  <button
+                    type="button"
+                    aria-label="Scroll tabs right"
+                    onClick={() => scrollTabs(1)}
+                    className="pointer-events-auto mr-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[#dce4de] bg-white text-[#2f7043] shadow-sm active:bg-[#eaf4ee]"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-3.5 w-3.5"><polyline points="9 18 15 12 9 6" /></svg>
+                  </button>
+                </div>
+              )}
             </div>
           }
           search={
@@ -1010,8 +1062,8 @@ export default function Database() {
                         </svg>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium" style={{ color: "#111c14" }}>
-                          {b.name}
+                        <p className="break-words text-[13px] font-medium" style={{ color: "#111c14" }}>
+                          {softWrap(b.name)}
                         </p>
                         <p className="truncate text-[11.5px]" style={{ color: "#8fa394" }}>
                           {b.type} • {b.size}
@@ -1126,16 +1178,18 @@ export default function Database() {
               {pagedHealthChecks.map((chk) => (
                 <div key={chk.id} className="flex items-center justify-between gap-3 p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium" style={{ color: "#111c14" }}>
+                    <p className="break-words text-[13px] font-medium" style={{ color: "#111c14" }}>
                       {chk.name}
                     </p>
-                    <p className="truncate text-[11.5px]" style={{ color: "#8fa394" }}>
+                    <p className="break-words text-[11.5px]" style={{ color: "#8fa394" }}>
                       {chk.frequency} • {chk.lastRun}
                     </p>
                   </div>
-                  <Badge tone={chk.tone} dot>
-                    {chk.status}
-                  </Badge>
+                  <div className="flex-shrink-0">
+                    <Badge tone={chk.tone} dot>
+                      {chk.status}
+                    </Badge>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1214,19 +1268,21 @@ export default function Database() {
               {pagedRestoreLogs.map((log) => (
                 <div key={log.id} className="flex items-center justify-between gap-3 p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium" style={{ color: "#111c14" }}>
+                    <p className="break-words text-[13px] font-medium" style={{ color: "#111c14" }}>
                       {log.target}
                     </p>
-                    <p className="truncate font-mono text-[11.5px]" style={{ color: "#8fa394" }}>
+                    <p className="break-all font-mono text-[11.5px]" style={{ color: "#8fa394" }}>
                       {log.snapshot}
                     </p>
-                    <p className="truncate text-[11px]" style={{ color: "#b6c3ba" }}>
+                    <p className="break-words text-[11px]" style={{ color: "#b6c3ba" }}>
                       {log.initiatedBy} • {log.duration}
                     </p>
                   </div>
-                  <Badge tone="green" dot>
-                    {log.status}
-                  </Badge>
+                  <div className="flex-shrink-0">
+                    <Badge tone="green" dot>
+                      {log.status}
+                    </Badge>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1255,7 +1311,9 @@ export default function Database() {
                   Automatically capture full database state daily at off-peak hours.
                 </p>
               </div>
-              <Toggle on={autoBackupEnabled} onChange={(value) => void updateBackupSetting("autoBackupEnabled", value)} />
+              <div className="flex-shrink-0">
+                <Toggle on={autoBackupEnabled} onChange={(value) => void updateBackupSetting("autoBackupEnabled", value)} />
+              </div>
             </div>
 
             <div
@@ -1270,7 +1328,9 @@ export default function Database() {
                   Store backups in a configured secondary storage region when replication is available.
                 </p>
               </div>
-              <Toggle on={crossRegionEnabled} onChange={(value) => void updateBackupSetting("crossRegionEnabled", value)} />
+              <div className="flex-shrink-0">
+                <Toggle on={crossRegionEnabled} onChange={(value) => void updateBackupSetting("crossRegionEnabled", value)} />
+              </div>
             </div>
 
             <div
@@ -1285,7 +1345,9 @@ export default function Database() {
                   Enable the database provider&apos;s point-in-time recovery policy for this environment.
                 </p>
               </div>
-              <Toggle on={pointInTimeEnabled} onChange={(value) => void updateBackupSetting("pointInTimeEnabled", value)} />
+              <div className="flex-shrink-0">
+                <Toggle on={pointInTimeEnabled} onChange={(value) => void updateBackupSetting("pointInTimeEnabled", value)} />
+              </div>
             </div>
 
             <div className="pt-2">
@@ -1346,7 +1408,7 @@ export default function Database() {
 
             {sqlFileName && (
               <p className="text-[12px]" style={{ color: "#5d6c62" }}>
-                Loaded file: <strong>{sqlFileName}</strong>
+                Loaded file: <strong className="break-all">{sqlFileName}</strong>
               </p>
             )}
 
@@ -1432,7 +1494,8 @@ export default function Database() {
 
             {sqlRows.length > 0 && sqlValidation && (
               <div className="space-y-4">
-                <div className="overflow-auto rounded-2xl border border-[#e3eae5]">
+                {/* Desktop table */}
+                <div className="hidden overflow-auto rounded-2xl border border-[#e3eae5] lg:block">
                   <table className="w-full min-w-[920px] text-left text-[11.5px]">
                     <thead className="bg-[#f4f8f5] text-[#5d6c62]">
                       <tr>
@@ -1507,6 +1570,76 @@ export default function Database() {
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile: preview cards */}
+                <div className="space-y-2.5 lg:hidden">
+                  {sqlRows.map((row, index) => {
+                    const rowValidation = sqlValidation.rows.find(
+                      (item) => item.index === index + 1,
+                    );
+                    const errors = Object.entries(rowValidation?.errors ?? {});
+                    const warnings = rowValidation?.warnings ?? [];
+                    const fullName = [row.firstname, row.middlename, row.lastname]
+                      .filter(Boolean)
+                      .join(" ");
+
+                    return (
+                      <div
+                        key={`${row.rowNumber}-${index}`}
+                        className={`rounded-2xl border p-3 ${
+                          errors.length
+                            ? "border-red-200 bg-red-50/60"
+                            : warnings.length
+                              ? "border-amber-200 bg-amber-50/60"
+                              : "border-[#e3eae5] bg-white"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="break-words text-[13px] font-semibold text-[#111c14]">
+                              {fullName || "—"}
+                            </p>
+                            <p className="break-all text-[11.5px] text-[#5d6c62]">
+                              {row.email || "—"}
+                            </p>
+                          </div>
+                          <div className="flex flex-shrink-0 items-center gap-1.5">
+                            <span className="text-[11px] text-[#8fa394]">#{index + 1}</span>
+                            <Badge tone={errors.length ? "red" : "green"}>
+                              {errors.length ? "Error" : "Ready"}
+                            </Badge>
+                          </div>
+                        </div>
+                        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11.5px] text-[#35443a]">
+                          <dt className="text-[#8fa394]">Employee ID</dt>
+                          <dd className="break-all">{row.employee_id || "—"}</dd>
+                          <dt className="text-[#8fa394]">Username</dt>
+                          <dd className="break-all">{row.username || "—"}</dd>
+                          <dt className="text-[#8fa394]">Department</dt>
+                          <dd className="break-words">{row.department || "—"}</dd>
+                          <dt className="text-[#8fa394]">Position</dt>
+                          <dd className="break-words">{row.position || "—"}</dd>
+                        </dl>
+                        {(errors.length > 0 || warnings.length > 0) && (
+                          <div className="mt-2 space-y-0.5 border-t border-[#edf1ee] pt-2 text-[11.5px]">
+                            {errors.map(([field, messages]) =>
+                              messages.map((message, msgIdx) => (
+                                <p key={`${field}-${msgIdx}`} className="text-red-800">
+                                  {field}: {message}
+                                </p>
+                              )),
+                            )}
+                            {warnings.map((warning) => (
+                              <p key={warning} className="text-amber-800">
+                                {warning}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {sqlValidation.invalidCount > 0 && (
