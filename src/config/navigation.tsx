@@ -162,7 +162,7 @@ export const hardwareNav: NavItem[] = [
   },
   {
     path: "/devices",
-    label: "Owned Devices",
+    label: "Assign Biometrics",
     icon: icon(
       <>
         <path d="M9 17H7A5 5 0 0 1 7 7h2" />
