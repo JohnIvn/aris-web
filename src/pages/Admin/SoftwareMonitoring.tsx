@@ -933,6 +933,7 @@ export default function SoftwareMonitoring() {
         <TableFilterBar
           primaryLeft={
             <Tabs
+              className="grid grid-cols-2 sm:flex w-full sm:w-fit"
               tabs={tabs}
               value={tab}
               onChange={(v) => {
