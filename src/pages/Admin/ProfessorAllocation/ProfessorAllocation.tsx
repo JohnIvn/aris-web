@@ -1703,6 +1703,7 @@ export default function ProfessorAllocation() {
             semester: form.semester,
             program: form.program,
             year_level: form.year_level,
+            ...(professorId ? { professor: professorId } : {}),
           }),
         );
         setFormErrors({});
@@ -2973,18 +2974,19 @@ export default function ProfessorAllocation() {
       )}
 
       {formOpen && (
-        <Card
-          className={panelCls}
-          style={{ order: activePanel === "form" ? -1 : 0 }}
+        <Modal
+          isOpen={formOpen}
+          onClose={() => setFormOpen(false)}
+          title={editingId ? "Edit Allocation" : "Create Allocation"}
+          size="full"
+          align="left"
+          fullScreenMobile
+          portalToBody
         >
-          <div className="mb-5">
-            <PanelHeader
-              title={editingId ? "Edit Allocation" : "Create Allocation"}
-              subtitle="Times are Asia/Manila (UTC+8). Academic Year and Semester are auto-detected from today's date."
-              closeLabel="Close form"
-              onClose={() => setFormOpen(false)}
-            />
-          </div>
+          <p className="mb-5 text-[12px] text-[#829087]">
+            Times are Asia/Manila (UTC+8). Academic Year and Semester are
+            auto-detected from today&apos;s date.
+          </p>
           {formMessage && (
             <div
               role="alert"
@@ -3189,21 +3191,26 @@ export default function ProfessorAllocation() {
                   </span>
                 )}
               </div>
-              <SearchPicker
-                label="Professor *"
-                name="professor"
-                value={form.professor}
-                placeholder="Search by name, email, or ID"
-                options={professorChoices}
-                selectedLabel={
-                  professorChoices.find((item) => item.value === form.professor)
-                    ?.label ?? ""
-                }
-                onChange={(value) => updateForm("professor", value)}
-                disabled={!form.course}
-                helperText={!form.course ? "Select a course first." : undefined}
-                error={displayedErrors.professor}
-              />
+              {!editingId && !professorId && (
+                <SearchPicker
+                  label="Professor *"
+                  name="professor"
+                  value={form.professor}
+                  placeholder="Search by name, email, or ID"
+                  options={professorChoices}
+                  selectedLabel={
+                    professorChoices.find(
+                      (item) => item.value === form.professor,
+                    )?.label ?? ""
+                  }
+                  onChange={(value) => updateForm("professor", value)}
+                  disabled={!form.course}
+                  helperText={
+                    !form.course ? "Select a course first." : undefined
+                  }
+                  error={displayedErrors.professor}
+                />
+              )}
               <label className={labelCls}>
                 Class Type <span className="text-red-600">*</span>
                 <Select
@@ -3457,7 +3464,7 @@ export default function ProfessorAllocation() {
               </PrimaryButton>
             </div>
           </form>
-        </Card>
+        </Modal>
       )}
       </div>
 
