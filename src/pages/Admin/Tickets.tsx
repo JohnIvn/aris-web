@@ -28,14 +28,11 @@ type Ticket = {
   id: string;
   title: string;
   requester: string;
-  priority: "Low" | "Normal" | "High" | "Urgent";
   status: "Open" | "In Progress" | "Resolved" | "Closed";
   createdAt: string;
   description?: string | null;
   messages: TicketMessage[];
 };
-
-const priorityTone = { Low: "green", Normal: "amber", High: "red", Urgent: "red" } as const;
 
 function formatTime(iso?: string | null) {
   if (!iso) return "";
@@ -76,7 +73,6 @@ export default function Tickets() {
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [newSubject, setNewSubject] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [newPriority, setNewPriority] = useState<Ticket["priority"]>("Normal");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -168,12 +164,10 @@ export default function Tickets() {
       const created = await saveResource<Ticket>("/support/tickets", {
         subject: newSubject.trim(),
         description: newDescription.trim(),
-        priority: newPriority.toLowerCase(),
       }, "POST");
 
       setNewSubject("");
       setNewDescription("");
-      setNewPriority("Normal");
       setNewModalOpen(false);
       if (created?.id) {
         setSelectedId(created.id);
@@ -282,7 +276,6 @@ export default function Tickets() {
                         {ticket.requester}
                       </p>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <Badge tone={priorityTone[ticket.priority]}>{ticket.priority}</Badge>
                         <Badge tone={ticket.status === "Open" ? "blue" : "gray"}>{ticket.status}</Badge>
                       </div>
                     </div>
@@ -314,7 +307,6 @@ export default function Tickets() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-[15.5px] font-bold text-[#111c14] truncate">{selectedTicket.title}</h2>
-                      <Badge tone={priorityTone[selectedTicket.priority]}>{selectedTicket.priority}</Badge>
                       <Badge tone={selectedTicket.status === "Open" ? "blue" : "gray"}>{selectedTicket.status}</Badge>
                     </div>
                     <p className="text-[12px] text-[#8fa394] mt-0.5">
@@ -473,24 +465,6 @@ export default function Tickets() {
               className="h-10 w-full rounded-xl border bg-white px-3.5 text-[13px] text-[#111c14] outline-none focus:border-[#3a7d4e]"
               style={{ borderColor: "#e2e8e4" }}
             />
-          </div>
-
-          <div>
-            <label htmlFor="ticket-priority" className="block text-[12.5px] font-medium text-[#3d4a41] mb-1.5">
-              Priority
-            </label>
-            <select
-              id="ticket-priority"
-              value={newPriority}
-              onChange={(e) => setNewPriority(e.target.value as Ticket["priority"])}
-              className="h-10 w-full rounded-xl border bg-white px-3 text-[13px] text-[#111c14] outline-none focus:border-[#3a7d4e]"
-              style={{ borderColor: "#e2e8e4" }}
-            >
-              <option value="Low">Low</option>
-              <option value="Normal">Normal</option>
-              <option value="High">High</option>
-              <option value="Urgent">Urgent</option>
-            </select>
           </div>
 
           <div>
