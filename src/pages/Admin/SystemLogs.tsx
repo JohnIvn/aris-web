@@ -5,7 +5,6 @@ import {
   PageTitle,
   GhostButton,
   PrimaryButton,
-  SearchInput,
   SortableHeaderButton,
   Badge,
   Avatar,

@@ -8,7 +8,6 @@ import {
   Modal,
   PageTitle,
   PrimaryButton,
-  SearchInput,
   SortableTh,
   StatCard,
   StatGrid,

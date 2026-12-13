@@ -34,6 +34,7 @@ async function request<T>(
         ?.message;
       throw new Error(
         msg ?? `Request failed (${err.response?.status ?? err.message})`,
+        { cause: err },
       );
     }
     throw err;
