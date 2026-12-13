@@ -1632,6 +1632,7 @@ export default function Curriculum() {
       <PageTitle
         title="Curriculum Management"
         subtitle="School Information"
+        pageTitle="Curriculum"
         action={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <GhostButton className="min-w-[7rem] flex-1 justify-center sm:flex-none" onClick={reload}>

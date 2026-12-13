@@ -199,11 +199,18 @@ export function PageTitle({
   title,
   subtitle,
   action,
+  pageTitle
 }: {
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  pageTitle?: string;
 }) {
+  // Automatically update browser tab title
+  useEffect(() => {
+    document.title = `${pageTitle || title} - ARIS`;
+  }, [title, pageTitle]);
+
   return (
     <div className="mb-4 flex min-w-0 flex-col gap-3 2xl:flex-row 2xl:items-end 2xl:justify-between">
       <div>
@@ -213,16 +220,26 @@ export function PageTitle({
         >
           {title}
         </h1>
+
         {subtitle && (
-          <p className="text-[13.5px] mt-0.5" style={{ color: "#8fa394" }}>
+          <p
+            className="text-[13.5px] mt-0.5"
+            style={{ color: "#8fa394" }}
+          >
             {subtitle}
           </p>
         )}
       </div>
-      {action && <div className="flex justify-end w-full min-w-0 flex-wrap items-center gap-2 2xl:w-auto">{action}</div>}
+
+      {action && (
+        <div className="flex justify-end w-full min-w-0 flex-wrap items-center gap-2 2xl:w-auto">
+          {action}
+        </div>
+      )}
     </div>
   );
 }
+
 export function PrimaryButton({
   children,
   onClick,

@@ -139,6 +139,7 @@ export default function Payroll() {
       <PageTitle
         title="Payroll Computation"
         subtitle="Amounts calculated from submitted AR / DTR records, classified by approval outcome."
+        pageTitle="Payroll"
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             {isAdmin && (
