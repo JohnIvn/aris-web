@@ -1,3 +1,4 @@
+
 import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Card,
@@ -140,13 +141,13 @@ export default function StaffProfMessages() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: contactsData } = useResource<Contact[]>("/support/contacts", fallbackContacts);
-  const { data: messagesData, setData: setMessagesData, reload: reloadMessages } = useResource<DirectMessage[]>(
-    "/support/messages",
-    fallbackMessages,
-  );
+  const { data: messagesData, setData: setMessagesData, reload: reloadMessages } =
+    useResource<DirectMessage[]>("/support/messages", fallbackMessages);
 
   const contacts = useMemo(() => {
-    return Array.isArray(contactsData) && contactsData.length > 0 ? contactsData : fallbackContacts;
+    return Array.isArray(contactsData) && contactsData.length > 0
+      ? contactsData
+      : fallbackContacts;
   }, [contactsData]);
 
   const [selectedContactId, setSelectedContactId] = useState<string>(contacts[0]?.id || "prof-1");
@@ -194,7 +195,8 @@ export default function StaffProfMessages() {
     if (!selectedContact) return [];
     return messagesData.filter((m) => {
       return (
-        (m.recipient_id === selectedContact.id && (m.sender_id === user.id || m.sender_role === "admin")) ||
+        (m.recipient_id === selectedContact.id &&
+          (m.sender_id === user.id || m.sender_role === "admin")) ||
         (m.sender_id === selectedContact.id)
       );
     });
@@ -302,8 +304,11 @@ export default function StaffProfMessages() {
         title="Staff & Faculty Messaging"
         subtitle="Direct two-way messaging with university professors and support staff."
         action={
-          <div className="flex items-center gap-2">
-            <GhostButton onClick={reloadMessages}>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <GhostButton
+              onClick={reloadMessages}
+              className="w-full justify-center sm:w-auto"
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
                 <path d="M23 4v6h-6M1 20v-6h6" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
@@ -311,6 +316,7 @@ export default function StaffProfMessages() {
               Refresh
             </GhostButton>
             <PrimaryButton
+              className="w-full justify-center sm:w-auto"
               onClick={() => {
                 setComposeRecipientId(contacts[0]?.id || "");
                 setComposeSubject("");
@@ -330,16 +336,21 @@ export default function StaffProfMessages() {
       {error && (
         <div className="mb-4 flex items-center justify-between rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[13px] text-red-700">
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-red-500 hover:text-red-800 font-bold ml-2">✕</button>
+          <button
+            onClick={() => setError(null)}
+            className="text-red-500 hover:text-red-800 font-bold ml-2"
+          >
+            ✕
+          </button>
         </div>
       )}
 
       {/* Main Two-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 h-[calc(100vh-210px)] min-h-[580px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[360px_1fr] lg:h-[calc(100vh-210px)] lg:min-h-[580px]">
         {/* Left Column: Directory & Conversations */}
-        <Card className="p-0 flex flex-col overflow-hidden h-full">
-          <div className="p-4 border-b space-y-3" style={{ borderColor: "#eef1ef" }}>
-            <div className="flex items-center justify-between">
+        <Card className="p-0 flex flex-col overflow-hidden h-[360px] sm:h-[400px] lg:h-full">
+          <div className="p-3 sm:p-4 border-b space-y-3" style={{ borderColor: "#eef1ef" }}>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[13px] font-semibold uppercase tracking-wider text-[#111c14]">
                 Directory ({filteredContacts.length})
               </span>
@@ -413,36 +424,36 @@ export default function StaffProfMessages() {
         </Card>
 
         {/* Right Column: Chat Conversation Stream */}
-        <Card className="p-0 flex flex-col overflow-hidden h-full">
+        <Card className="p-0 flex flex-col overflow-hidden h-[650px] sm:h-[700px] lg:h-full">
           {selectedContact ? (
             <>
               {/* Active Contact Header */}
               <div
-                className="flex items-center justify-between px-6 py-4 border-b bg-[#fafbfa]"
+                className="flex flex-col gap-3 px-3 py-3 border-b bg-[#fafbfa] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4"
                 style={{ borderColor: "#eef1ef" }}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <Avatar
                     initials={selectedContact.name.split(" ").slice(-1)[0].slice(0, 2).toUpperCase()}
                     color={BRAND}
                     size={42}
                   />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-[15px] font-bold text-[#111c14]">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[14px] sm:text-[15px] font-bold text-[#111c14] break-words">
                         {selectedContact.name}
                       </h2>
                       <Badge tone={selectedContact.role === "professor" ? "green" : "amber"}>
                         {selectedContact.role === "professor" ? "Professor" : "Staff"}
                       </Badge>
                     </div>
-                    <p className="text-[12px] text-[#8fa394]">
+                    <p className="text-[11px] sm:text-[12px] text-[#8fa394] break-words">
                       {selectedContact.email} · {selectedContact.department} ({selectedContact.position})
                     </p>
                   </div>
                 </div>
 
-                <div className="text-right hidden sm:block">
+                <div className="text-left sm:text-right hidden sm:block">
                   <span className="text-[11.5px] font-mono text-[#8fa394]">
                     ID: {selectedContact.employee_id || selectedContact.id.slice(0, 8)}
                   </span>
@@ -450,9 +461,9 @@ export default function StaffProfMessages() {
               </div>
 
               {/* Message Stream */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-white">
+              <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 bg-white">
                 {threadMessages.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-center text-[#8fa394] space-y-2 py-12">
+                  <div className="flex flex-col items-center justify-center h-full text-center text-[#8fa394] space-y-2 py-8 sm:py-12">
                     <div className="w-12 h-12 rounded-2xl flex items-center justify-center bg-[#f0f7f2] text-[#3a7d4e]">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-6 h-6">
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -476,12 +487,15 @@ export default function StaffProfMessages() {
                             {isOutgoing ? "Administrator (You)" : msg.sender_name || selectedContact.name}
                           </span>
                           <span className="text-[10.5px] text-[#b6c3ba]">
-                            {new Date(msg.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            {new Date(msg.time).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
                           </span>
                         </div>
 
                         <div
-                          className={`max-w-[75%] rounded-2xl p-4 text-[13.5px] leading-relaxed shadow-sm ${
+                          className={`max-w-[90%] sm:max-w-[75%] break-words rounded-2xl px-3 py-2 sm:p-4 text-[13px] sm:text-[13.5px] leading-relaxed shadow-sm ${
                             isOutgoing
                               ? "bg-[#3a7d4e] text-white rounded-tr-sm"
                               : "bg-[#f4f6f5] text-[#111c14] rounded-tl-sm border border-[#eef1ef]"
@@ -489,14 +503,16 @@ export default function StaffProfMessages() {
                         >
                           {msg.subject && (
                             <p
-                              className={`text-[12px] font-bold uppercase tracking-wider mb-1.5 pb-1 border-b ${
-                                isOutgoing ? "border-white/20 text-white/90" : "border-[#e2e8e4] text-[#2f7043]"
+                              className={`text-[11px] sm:text-[12px] font-bold uppercase tracking-wider mb-1 pb-1 border-b ${
+                                isOutgoing
+                                  ? "border-white/20 text-white/90"
+                                  : "border-[#e2e8e4] text-[#2f7043]"
                               }`}
                             >
                               Subject: {msg.subject}
                             </p>
                           )}
-                          <p className="whitespace-pre-wrap">{msg.body}</p>
+                          <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                         </div>
                       </div>
                     );
@@ -506,14 +522,17 @@ export default function StaffProfMessages() {
               </div>
 
               {/* Message Composer Footer */}
-              <div className="p-4 border-t bg-[#fafbfa] space-y-2" style={{ borderColor: "#eef1ef" }}>
+              <div
+                className="p-2.5 sm:p-4 border-t bg-[#fafbfa] space-y-2"
+                style={{ borderColor: "#eef1ef" }}
+              >
                 {showSubject ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input
                       placeholder="Subject (e.g. Schedule inquiry, Document review)..."
                       value={subjectText}
                       onChange={(e) => setSubjectText(e.target.value)}
-                      className="flex-1 h-9 px-3 rounded-xl border bg-white text-[13px] outline-none focus:border-[#3a7d4e]"
+                      className="w-full sm:flex-1 h-9 px-3 rounded-xl border bg-white text-[13px] outline-none focus:border-[#3a7d4e]"
                       style={{ borderColor: "#e2e8e4" }}
                     />
                     <button
@@ -521,26 +540,26 @@ export default function StaffProfMessages() {
                         setShowSubject(false);
                         setSubjectText("");
                       }}
-                      className="text-[12px] text-[#8fa394] hover:text-[#111c14] px-2"
+                      className="text-[12px] text-[#8fa394] hover:text-[#111c14] px-2 self-start sm:self-auto"
                     >
                       Remove Subject
                     </button>
                   </div>
                 ) : (
-                  <div className="flex justify-between items-center px-1">
+                  <div className="flex flex-wrap justify-between items-center gap-2 px-1">
                     <button
                       onClick={() => setShowSubject(true)}
                       className="text-[12px] font-medium text-[#2f7043] hover:underline"
                     >
                       + Add Subject Line
                     </button>
-                    <span className="text-[11.5px] text-[#8fa394]">
+                    <span className="text-[11px] sm:text-[11.5px] text-[#8fa394]">
                       Press <kbd className="px-1.5 py-0.5 rounded bg-gray-200 text-[10px]">Enter</kbd> to send
                     </span>
                   </div>
                 )}
 
-                <div className="flex items-end gap-2">
+                <div className="flex flex-col sm:flex-row items-end gap-2">
                   <textarea
                     rows={2}
                     placeholder={`Message ${selectedContact.name}...`}
@@ -552,7 +571,7 @@ export default function StaffProfMessages() {
                         handleSendMessage();
                       }
                     }}
-                    className="flex-1 p-3 rounded-2xl border bg-white text-[13.5px] outline-none focus:border-[#3a7d4e] resize-none"
+                    className="min-w-0 w-full flex-1 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border bg-white text-[13px] sm:text-[13.5px] outline-none focus:border-[#3a7d4e] resize-none"
                     style={{ borderColor: "#e2e8e4" }}
                   />
                   <PrimaryButton onClick={handleSendMessage}>
@@ -574,7 +593,9 @@ export default function StaffProfMessages() {
           ) : (
             <div className="flex flex-col items-center justify-center h-full text-center text-[#8fa394] p-8">
               <p className="text-[15px] font-medium text-[#111c14]">Select a contact</p>
-              <p className="text-[13px] mt-1">Choose a professor or staff member from the left pane.</p>
+              <p className="text-[13px] mt-1">
+                Choose a professor or staff member from the left pane.
+              </p>
             </div>
           )}
         </Card>
@@ -660,4 +681,3 @@ export default function StaffProfMessages() {
     </div>
   );
 }
-
