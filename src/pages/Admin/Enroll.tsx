@@ -1122,8 +1122,34 @@ export default function Enroll() {
         closeOnBackdropClick={false}
         size="lg"
         align="left"
+        actions={
+          <div className="flex w-full items-center justify-end gap-2 pt-3 border-t border-[#edf0ed]">
+            <GhostButton onClick={() => setShowEnrollModal(false)}>
+              Cancel
+            </GhostButton>
+            <button
+              type="button"
+              disabled={!selectedPerson || isSubmitting}
+              onClick={handleSaveEnrollment}
+              className="flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-opacity disabled:opacity-50"
+              style={{ background: BRAND }}
+            >
+              {isSubmitting ? (
+                <>
+                  <RefreshCw size={14} className="animate-spin" />
+                  <span>Saving to Database...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={15} />
+                  <span>Save to Database</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
       >
-        <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+        <div className="space-y-4">
           {modalFeedback && (
             <div
               className={`p-3 rounded-xl text-[12.5px] flex items-center gap-2 ${
@@ -1526,31 +1552,6 @@ export default function Enroll() {
             </div>
           </div>
 
-          {/* Modal Actions */}
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#edf0ed]">
-            <GhostButton onClick={() => setShowEnrollModal(false)}>
-              Cancel
-            </GhostButton>
-            <button
-              type="button"
-              disabled={!selectedPerson || isSubmitting}
-              onClick={handleSaveEnrollment}
-              className="flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-opacity disabled:opacity-50"
-              style={{ background: BRAND }}
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw size={14} className="animate-spin" />
-                  <span>Saving to Database...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 size={15} />
-                  <span>Save to Database</span>
-                </>
-              )}
-            </button>
-          </div>
         </div>
       </Modal>
 
