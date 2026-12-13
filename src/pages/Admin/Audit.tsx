@@ -256,6 +256,7 @@ export default function Audit() {
 
   const [tab, setTab] = useState("All");
   const [typeFilter, setTypeFilter] = useState<"All" | "AR" | "DTR">("All");
+  const [pipelineTypeFilter, setPipelineTypeFilter] = useState<"All" | "AR" | "DTR">("All");
   const [stageFilter, setStageFilter] = useState("All");
   const [collegeFilter, setCollegeFilter] = useState("All");
   const [periodFilter, setPeriodFilter] = useState("All");
@@ -416,6 +417,10 @@ export default function Audit() {
 
   // --- CHART 1: Pipeline across Stages ---
   const stageChartData = useMemo(() => {
+    return buildStageChartData(stages, logs, pipelineTypeFilter);
+  }, [stages, logs, pipelineTypeFilter]);
+
+  const stageFilterOptions = useMemo(() => {
     return buildStageChartData(stages, logs, typeFilter);
   }, [stages, logs, typeFilter]);
 
@@ -557,17 +562,30 @@ export default function Audit() {
               <h2 className="text-[14px] font-semibold text-[#111c14]">Approval Pipeline &amp; Submissions</h2>
               <p className="text-[12px] text-[#8fa394]">Volume verified across official approval stages</p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-medium">
-              {typeFilter !== "DTR" && (
-                <span className="flex items-center gap-1.5 text-[#3d4a41]">
-                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: BRAND }} /> AR Reports
-                </span>
-              )}
-              {typeFilter !== "AR" && (
-                <span className="flex items-center gap-1.5 text-[#3d4a41]">
-                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: "#3f8ecc" }} /> DTR Attendance
-                </span>
-              )}
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                aria-label="Approval pipeline route"
+                value={pipelineTypeFilter}
+                onChange={(e) => setPipelineTypeFilter(e.target.value as "All" | "AR" | "DTR")}
+                className="h-7 text-[11px] font-medium px-2 rounded-lg border bg-white focus:outline-none"
+                style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+              >
+                <option value="All">All routes</option>
+                <option value="AR">AR route</option>
+                <option value="DTR">DTR route</option>
+              </select>
+              <div className="flex items-center gap-3 text-[11px] font-medium">
+                {pipelineTypeFilter !== "DTR" && (
+                  <span className="flex items-center gap-1.5 text-[#3d4a41]">
+                    <span className="w-2.5 h-2.5 rounded-sm" style={{ background: BRAND }} /> AR Reports
+                  </span>
+                )}
+                {pipelineTypeFilter !== "AR" && (
+                  <span className="flex items-center gap-1.5 text-[#3d4a41]">
+                    <span className="w-2.5 h-2.5 rounded-sm" style={{ background: "#3f8ecc" }} /> DTR Attendance
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="flex-1 w-full min-h-[200px] mt-2">
@@ -581,9 +599,9 @@ export default function Audit() {
                   tickLine={false}
                 />
                 <YAxis allowDecimals={false} tick={{ fill: "#8fa394", fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip content={<CustomBarTooltip typeFilter={typeFilter} />} />
-                {typeFilter !== "DTR" && <Bar dataKey="ar" fill={BRAND} radius={[5, 5, 0, 0]} maxBarSize={24} />}
-                {typeFilter !== "AR" && <Bar dataKey="dtr" fill="#3f8ecc" radius={[5, 5, 0, 0]} maxBarSize={24} />}
+                <Tooltip content={<CustomBarTooltip typeFilter={pipelineTypeFilter} />} />
+                {pipelineTypeFilter !== "DTR" && <Bar dataKey="ar" fill={BRAND} radius={[5, 5, 0, 0]} maxBarSize={24} />}
+                {pipelineTypeFilter !== "AR" && <Bar dataKey="dtr" fill="#3f8ecc" radius={[5, 5, 0, 0]} maxBarSize={24} />}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -685,7 +703,7 @@ export default function Audit() {
                   style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
                 >
                   <option value="All">All Stages</option>
-                  {stageChartData.map((stg) => (
+                  {stageFilterOptions.map((stg) => (
                     <option key={stg.name} value={stg.name}>
                       {stg.code}: {stg.name} ({stg.ar + stg.dtr})
                     </option>
