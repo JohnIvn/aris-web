@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { LineChart, Line, Tooltip, AreaChart, Area, RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer } from "recharts";
 import { BRAND } from "@/config/navigation";
@@ -107,6 +107,9 @@ export default function Dashboard() {
 
   const rangeStartTime = new Date(now.getTime() - getRangeMs(range));
 
+  useEffect(() => {
+    document.title = `Overview - ARIS`;
+  }, []);
   // Determine dynamic checkpoints for the LineChart based on range
   const enrollmentData = (() => {
     if (range === "1W") {

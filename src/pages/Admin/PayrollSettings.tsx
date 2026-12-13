@@ -203,6 +203,7 @@ export default function PayrollSettings() {
       <PageTitle
         title="Payroll Computation Settings"
         subtitle="Payroll Rate & Deductions"
+        pageTitle="Payroll Rates"
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             <GhostButton className="w-full justify-center sm:w-auto" onClick={handleReset} disabled={saving || loading}>
