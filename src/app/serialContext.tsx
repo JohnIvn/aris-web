@@ -69,6 +69,7 @@ interface SerialContextValue {
   ) => Promise<EnrollResult>;
   cancelEnroll: () => Promise<void>;
   deleteTemplate: (slot: number) => Promise<void>;
+  clearTemplates: () => Promise<void>;
   autoConnectEnabled: boolean;
   setAutoConnectEnabled: (enabled: boolean) => void;
 }
@@ -524,6 +525,13 @@ export function SerialProvider({ children }: { children: ReactNode }) {
     [usbState, executeCommand],
   );
 
+  const clearTemplates = useCallback(async (): Promise<void> => {
+    if (usbState !== "connected") {
+      throw new Error("Connect the authenticator before clearing templates.");
+    }
+    await executeCommand("clear_templates", {}, undefined, 15000);
+  }, [usbState, executeCommand]);
+
   return (
     <SerialContext.Provider
       value={{
@@ -546,6 +554,7 @@ export function SerialProvider({ children }: { children: ReactNode }) {
         enroll,
         cancelEnroll,
         deleteTemplate,
+        clearTemplates,
         autoConnectEnabled,
         setAutoConnectEnabled,
       }}

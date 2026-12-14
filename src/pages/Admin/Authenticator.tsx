@@ -19,9 +19,11 @@ import {
   Eye,
   EyeOff,
   Check,
+  Trash2,
 } from "lucide-react";
 import { Badge, Card, PageTitle } from "@/components/ui";
 import { apiClient } from "@/services/apiClient";
+import { saveResource } from "@/services/dataSource";
 import { useSerial } from "@/app/serialContext";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -99,12 +101,22 @@ export default function Authenticator() {
     requestPort,
     connect: handleConnect,
     disconnect: handleDisconnect,
+    clearTemplates,
   } = useSerial();
 
   // ── Enrollment Token Local State ─────────────────────────────────────────
   const [tokenInput, setTokenInput] = useState(enrollmentToken);
   const [showToken, setShowToken] = useState(false);
   const [tokenSavedMessage, setTokenSavedMessage] = useState<string | null>(null);
+  const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false);
+  const [clearConfirmationText, setClearConfirmationText] = useState("");
+  const [clearingTemplates, setClearingTemplates] = useState(false);
+  const [pendingEnrollmentCleanupTag, setPendingEnrollmentCleanupTag] = useState<string | null>(null);
+  const [retryingEnrollmentCleanup, setRetryingEnrollmentCleanup] = useState(false);
+  const [clearTemplatesMessage, setClearTemplatesMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     setTokenInput(enrollmentToken);
@@ -209,6 +221,75 @@ export default function Authenticator() {
 
   const isConnecting = usbState === "connecting";
 
+  const confirmClearTemplates = async () => {
+    if (clearConfirmationText !== "ERASE" || !usbConnected || clearingTemplates) {
+      return;
+    }
+
+    setClearingTemplates(true);
+    setClearTemplatesMessage(null);
+    let deviceTemplatesCleared = false;
+    const authenticatorTag = connectedDevice?.deviceId ?? "auth-00001";
+    try {
+      await clearTemplates();
+      deviceTemplatesCleared = true;
+      setPendingEnrollmentCleanupTag(authenticatorTag);
+      const cleanup = await saveResource<{ cleared: number }>(
+        "/biometrics/clear",
+        { authenticator_tag: authenticatorTag },
+      );
+      setPendingEnrollmentCleanupTag(null);
+      setClearTemplatesMessage({
+        type: "success",
+        text: `All templates were cleared. ${cleanup.cleared} user enrollment(s) were unlinked; user accounts and attendance history were preserved.`,
+      });
+      setClearConfirmationOpen(false);
+      setClearConfirmationText("");
+    } catch (reason) {
+      setClearTemplatesMessage({
+        type: "error",
+        text: deviceTemplatesCleared
+          ? `Templates were erased from the device, but ARIS could not unlink the associated user enrollments. Retry to finish cleanup. ${
+              reason instanceof Error ? reason.message : "Request failed."
+            }`
+          : reason instanceof Error
+            ? reason.message
+            : "Unable to clear templates.",
+      });
+      if (deviceTemplatesCleared) {
+        setClearConfirmationOpen(false);
+        setClearConfirmationText("");
+      }
+    } finally {
+      setClearingTemplates(false);
+    }
+  };
+
+  const retryEnrollmentCleanup = async () => {
+    if (!pendingEnrollmentCleanupTag || retryingEnrollmentCleanup) return;
+
+    setRetryingEnrollmentCleanup(true);
+    try {
+      const cleanup = await saveResource<{ cleared: number }>(
+        "/biometrics/clear",
+        { authenticator_tag: pendingEnrollmentCleanupTag },
+      );
+      setPendingEnrollmentCleanupTag(null);
+      setClearTemplatesMessage({
+        type: "success",
+        text: `${cleanup.cleared} user enrollment(s) were unlinked; user accounts and attendance history were preserved.`,
+      });
+    } catch (reason) {
+      setClearTemplatesMessage({
+        type: "error",
+        text: `Templates are already erased from the device, but ARIS could not unlink the associated user enrollments. ${
+          reason instanceof Error ? reason.message : "Request failed."
+        }`,
+      });
+    } finally {
+      setRetryingEnrollmentCleanup(false);
+    }
+  };
   return (
     <div className="min-w-0 pb-4">
       {/* ── Header ──────────────────────────────────────────── */}
@@ -447,6 +528,112 @@ export default function Authenticator() {
                   </p>
                 )}
               </>
+            )}
+          </Card>
+
+          {/* ── Fingerprint Template Management ──────────────── */}
+          <Card className="mb-3 !p-4 sm:!p-5">
+            <div className="flex min-w-0 flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="min-w-0">
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[#18251c]">
+                  <Fingerprint size={15} className="text-[#3a7d4e]" aria-hidden />
+                  Fingerprint Templates
+                </h2>
+                <p className="mt-0.5 text-[12px] text-[#8fa394]">
+                  Erase all templates and unlink their user enrollments. User accounts and attendance history remain.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setClearTemplatesMessage(null);
+                  setClearConfirmationText("");
+                  setClearConfirmationOpen(true);
+                }}
+                disabled={!usbConnected || clearingTemplates || Boolean(pendingEnrollmentCleanupTag)}
+                className="flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-1.5 text-[12px] font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+              >
+                <Trash2 size={13} aria-hidden />
+                Clear all templates
+              </button>
+            </div>
+
+            {clearTemplatesMessage && (
+              <div
+                role={clearTemplatesMessage.type === "error" ? "alert" : "status"}
+                className={`mt-3 rounded-xl border px-3 py-2 text-[12px] ${
+                  clearTemplatesMessage.type === "error"
+                    ? "border-red-200 bg-red-50 text-red-700"
+                    : "border-green-200 bg-green-50 text-green-700"
+                }`}
+              >
+                <p>{clearTemplatesMessage.text}</p>
+                {pendingEnrollmentCleanupTag && (
+                  <button
+                    type="button"
+                    onClick={() => void retryEnrollmentCleanup()}
+                    disabled={retryingEnrollmentCleanup}
+                    className="mt-2 rounded-lg border border-red-300 bg-white px-3 py-1 font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
+                  >
+                    {retryingEnrollmentCleanup ? "Retrying…" : "Retry enrollment cleanup"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {clearConfirmationOpen && (
+              <div
+                className="mt-3 space-y-3 rounded-2xl border border-red-200 bg-red-50/60 p-3"
+                role="alertdialog"
+                aria-labelledby="clear-templates-title"
+                aria-describedby="clear-templates-description"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={15} className="mt-0.5 shrink-0 text-red-700" aria-hidden />
+                  <div>
+                    <p id="clear-templates-title" className="text-[12px] font-semibold text-red-800">
+                      Clear every fingerprint template?
+                    </p>
+                    <p id="clear-templates-description" className="mt-0.5 text-[12px] text-red-700">
+                      Everyone enrolled on this authenticator will lose biometric access. Their accounts and attendance history will remain. Type ERASE to continue.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="block text-[11px] font-medium text-[#536258]">
+                  Confirmation
+                  <input
+                    autoComplete="off"
+                    value={clearConfirmationText}
+                    onChange={(event) => setClearConfirmationText(event.target.value)}
+                    disabled={clearingTemplates}
+                    className="mt-1 w-full rounded-xl border border-[#e2e8e4] bg-white px-3 py-2 text-[12px] text-[#18251c] outline-none focus:border-red-300 focus:ring-2 focus:ring-red-100 sm:max-w-xs"
+                    aria-label="Type ERASE to confirm clearing templates"
+                  />
+                </label>
+
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClearConfirmationOpen(false);
+                      setClearConfirmationText("");
+                    }}
+                    disabled={clearingTemplates}
+                    className="rounded-xl border border-[#e2e8e4] bg-white px-4 py-1.5 text-[12px] font-medium text-[#3d4a41] transition-colors hover:bg-[#f7f9f8] disabled:opacity-40"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void confirmClearTemplates()}
+                    disabled={clearConfirmationText !== "ERASE" || !usbConnected || clearingTemplates}
+                    className="rounded-xl bg-red-700 px-4 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {clearingTemplates ? "Clearing…" : "Clear templates"}
+                  </button>
+                </div>
+              </div>
             )}
           </Card>
 
