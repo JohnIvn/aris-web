@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { BRAND } from "@/config/navigation";
 import {
@@ -33,6 +33,9 @@ export type Announcement = {
   createdAt?: string | null;
   updatedAt?: string | null;
   initials: string;
+  // Optional: set by the backend when the post was created by an automation
+  scheduleId?: string | null;
+  automated?: boolean;
 };
 
 export type AnnouncementTemplate = {
@@ -65,6 +68,8 @@ export type AnnouncementSchedule = {
   lastRunAt?: string | null;
   nextRunAt?: string | null;
 };
+
+type PageView = "feed" | "automated";
 
 const audienceColor: Record<string, string> = {
   Everyone: "#3a7d4e",
@@ -185,7 +190,7 @@ const formatPublishedAt = (value: string | null | undefined) => {
     : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 };
 
-// ---- helpers for the new features ----
+// ---- helpers for the schedule features ----
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 // ISO string -> value usable by <input type="datetime-local"> (local time)
@@ -240,6 +245,76 @@ const computeNextRun = (s: AnnouncementSchedule): Date | null => {
   }
   return null;
 };
+
+// Prefer the server's value; fall back to the local estimate
+const nextRunOf = (s: AnnouncementSchedule): Date | null => {
+  if (!s.active) return null;
+  if (s.nextRunAt) {
+    const d = new Date(s.nextRunAt);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return computeNextRun(s);
+};
+
+const formatNextShort = (d: Date) =>
+  d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+// Small icon button used in rows/cards
+function IconButton({
+  title,
+  onClick,
+  danger,
+  children,
+}: {
+  title: string;
+  onClick: () => void;
+  danger?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-colors sm:h-9 sm:w-9 ${
+        danger
+          ? "text-[#c0392b] hover:bg-red-50"
+          : "text-[#5a6b5e] hover:bg-[#f4f6f5] hover:text-[#111c14]"
+      }`}
+      style={{ borderColor: "#e2e8e4" }}
+    >
+      {children}
+    </button>
+  );
+}
+
+const EditIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+  </svg>
+);
+
+const TrashIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
+    <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+  </svg>
+);
+
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+const ClockIcon = ({ className = "w-3 h-3" }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
 
 // Small reusable template picker used by both modals
 function TemplatePicker({
@@ -360,6 +435,20 @@ export default function Announcements() {
     }));
   }, [rawSchedules]);
 
+  // Upcoming runs, soonest first (active schedules only)
+  const upcomingAll = useMemo(() => {
+    return schedules
+      .map((s) => ({ s, next: nextRunOf(s) }))
+      .filter((x): x is { s: AnnouncementSchedule; next: Date } => x.next !== null)
+      .sort((a, b) => a.next.getTime() - b.next.getTime());
+  }, [schedules]);
+
+  const activeSchedulesCount = schedules.filter((s) => s.active).length;
+  const pausedSchedulesCount = schedules.length - activeSchedulesCount;
+
+  // Page view (Feed / Automated)
+  const [view, setView] = useState<PageView>("feed");
+
   // Filters & search state
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
@@ -415,6 +504,11 @@ export default function Announcements() {
 
   const tabs = ["All", "AR / DTR", "System", "AI / ML", "General", "Urgent"];
 
+  // Page-level tabs (Feed / Automated)
+  const feedTabLabel = "Feed";
+  const automatedTabLabel = `Automated (${schedules.length})`;
+  const pageTabs = [feedTabLabel, automatedTabLabel];
+
   // Filtered rows
   const visible = useMemo(() => {
     return posts.filter((p) => {
@@ -448,6 +542,7 @@ export default function Announcements() {
 
   useEffect(() => {
     if (location.pathname.endsWith("/new")) {
+      setView("feed");
       openCreateModal();
     }
   }, [location.pathname]);
@@ -629,7 +724,7 @@ export default function Announcements() {
   };
 
   // ---- Automated schedules ----
-  const openCreateSchedule = () => {
+  const openCreateSchedule = (templateId?: string) => {
     setSfMode("create");
     setSfId(null);
     setSfTitle("");
@@ -646,6 +741,9 @@ export default function Announcements() {
     setSfActive(true);
     setSfTemplateId("");
     setSfError(null);
+    if (templateId) {
+      applyTemplateToSchedule(templateId);
+    }
     setScheduleModalOpen(true);
   };
 
@@ -664,6 +762,27 @@ export default function Announcements() {
     setSfStartDate(s.startDate ? s.startDate.slice(0, 10) : "");
     setSfEndDate(s.endDate ? s.endDate.slice(0, 10) : "");
     setSfActive(s.active);
+    setSfTemplateId("");
+    setSfError(null);
+    setScheduleModalOpen(true);
+  };
+
+  // Open the create form pre-filled from an existing automation
+  const openDuplicateSchedule = (s: AnnouncementSchedule) => {
+    setSfMode("create");
+    setSfId(null);
+    setSfTitle(`Copy of ${s.title}`);
+    setSfBody(s.body);
+    setSfCategory(s.category);
+    setSfAudience(s.audience);
+    setSfPinned(s.isPinned);
+    setSfFrequency(s.frequency);
+    setSfTime(s.time);
+    setSfDays(s.daysOfWeek.length ? s.daysOfWeek : [1]);
+    setSfDayOfMonth(s.dayOfMonth);
+    setSfStartDate(toDateInput(new Date()));
+    setSfEndDate("");
+    setSfActive(true);
     setSfTemplateId("");
     setSfError(null);
     setScheduleModalOpen(true);
@@ -764,21 +883,60 @@ export default function Announcements() {
 
   const groups = audienceOptions;
 
+  const nextRunLabel = (s: AnnouncementSchedule) => {
+    if (!s.active) return "Paused";
+    const next = nextRunOf(s);
+    return next ? next.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Finished";
+  };
+
+  const lastRunLabel = (s: AnnouncementSchedule) =>
+    s.lastRunAt ? formatPublishedAt(s.lastRunAt) : "Never";
+
+  const audiencePill = (audience: string) => (
+    <span
+      className="text-[12px] font-medium px-2 py-0.5 rounded-full"
+      style={{
+        color: audienceColor[audience] || "#3a7d4e",
+        background: (audienceColor[audience] || "#3a7d4e") + "14",
+      }}
+    >
+      {audience}
+    </span>
+  );
+
   return (
     <div className="pb-8 space-y-5">
-      {/* Page Title & Action */}
+      {/* Page Title & contextual action */}
       <PageTitle
         title="Announcements"
         subtitle="Create, edit, and broadcast system notifications and announcements to staff and faculty."
         action={
-          <PrimaryButton onClick={openCreateModal}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            New Announcement
-          </PrimaryButton>
+          view === "feed" ? (
+            <PrimaryButton onClick={openCreateModal}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              New Announcement
+            </PrimaryButton>
+          ) : (
+            <PrimaryButton onClick={() => openCreateSchedule()}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              New Automated
+            </PrimaryButton>
+          )
         }
       />
+
+      {/* Page-level tabs: Feed / Automated */}
+      <div className="w-full overflow-x-auto sm:w-fit [&_button]:flex-shrink-0 [&_button]:whitespace-nowrap">
+        <Tabs
+          tabs={pageTabs}
+          value={view === "feed" ? feedTabLabel : automatedTabLabel}
+          onChange={(v) => setView(v === feedTabLabel ? "feed" : "automated")}
+        />
+      </div>
 
       {/* Action Notice feedback banner */}
       {actionNotice && (
@@ -801,504 +959,648 @@ export default function Announcements() {
         </div>
       )}
 
-      {/* Stat Cards Overview */}
-      <StatGrid columns={4}>
-        <StatCard
-          label="Total Broadcasts"
-          value={totalCount}
-          detail="All notifications in the system"
-          hideDetailOnMobile
-          badge={<Badge tone="gray">Total</Badge>}
-        />
-        <StatCard
-          label="Active & Sent"
-          value={sentCount}
-          valueColor="#2f7043"
-          detail="Currently live for recipients"
-          hideDetailOnMobile
-          badge={<Badge tone="green">Active</Badge>}
-        />
-        <StatCard
-          label="Pinned Reminders"
-          value={pinnedCount}
-          valueColor="#3a7d4e"
-          detail="Highlighted at top of feeds"
-          hideDetailOnMobile
-          badge={<Badge tone="blue">Pinned</Badge>}
-        />
-        <StatCard
-          label="Drafts / Scheduled"
-          value={draftOrScheduledCount}
-          valueColor="#996515"
-          detail="Upcoming or pending broadcast"
-          hideDetailOnMobile
-          badge={<Badge tone="amber">Pending</Badge>}
-        />
-      </StatGrid>
+      {/* ====================================================================== */}
+      {/* FEED VIEW                                                              */}
+      {/* ====================================================================== */}
+      {view === "feed" && (
+        <>
+          {/* Stat Cards Overview */}
+          <StatGrid columns={4}>
+            <StatCard
+              label="Total Broadcasts"
+              value={totalCount}
+              detail="All notifications in the system"
+              hideDetailOnMobile
+              badge={<Badge tone="gray">Total</Badge>}
+            />
+            <StatCard
+              label="Active & Sent"
+              value={sentCount}
+              valueColor="#2f7043"
+              detail="Currently live for recipients"
+              hideDetailOnMobile
+              badge={<Badge tone="green">Active</Badge>}
+            />
+            <StatCard
+              label="Pinned Reminders"
+              value={pinnedCount}
+              valueColor="#3a7d4e"
+              detail="Highlighted at top of feeds"
+              hideDetailOnMobile
+              badge={<Badge tone="blue">Pinned</Badge>}
+            />
+            <StatCard
+              label="Drafts / Scheduled"
+              value={draftOrScheduledCount}
+              valueColor="#996515"
+              detail="Upcoming or pending broadcast"
+              hideDetailOnMobile
+              badge={<Badge tone="amber">Pending</Badge>}
+            />
+          </StatGrid>
 
-      {/* Search, Filter Bar */}
-      <Card className="p-3 sm:p-4">
-        <div className="grid min-w-0 grid-cols-2 gap-3 lg:flex lg:items-center lg:justify-between">
-          <div className="col-span-2 grid min-w-0 grid-cols-2 gap-3 lg:flex lg:flex-1 lg:flex-wrap lg:items-center">
-            <div className="col-span-2 min-w-0 lg:col-span-1">
-              <SearchInput
-                placeholder="Search announcements, tags, or message…"
-                value={search}
-                onChange={setSearch}
-                className="w-full lg:w-64"
-              />
-            </div>
-            <label className="flex min-w-0 flex-col gap-1 text-[12.5px] text-[#5a6b5e] lg:flex-row lg:items-center lg:gap-1.5">
-              <span className="font-medium">Audience</span>
-              <select
-                value={audienceFilter}
-                onChange={(e) => setAudienceFilter(e.target.value)}
-                className="h-11 w-full min-w-0 rounded-xl border bg-white px-2.5 text-[12.5px] text-[#111c14] outline-none lg:h-9 lg:w-auto"
-                style={{ borderColor: "#e2e8e4" }}
-              >
-                <option value="All">All Audiences</option>
-                {audienceOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-              </select>
-            </label>
-            <label className="flex min-w-0 flex-col gap-1 text-[12.5px] text-[#5a6b5e] lg:flex-row lg:items-center lg:gap-1.5">
-              <span className="font-medium">Status</span>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-11 w-full min-w-0 rounded-xl border bg-white px-2.5 text-[12.5px] text-[#111c14] outline-none lg:h-9 lg:w-auto"
-                style={{ borderColor: "#e2e8e4" }}
-              >
-                <option value="All">All Statuses</option>
-                <option value="sent">Sent / Published</option>
-                <option value="draft">Draft</option>
-                <option value="scheduled">Scheduled</option>
-                <option value="archived">Archived</option>
-              </select>
-            </label>
-          </div>
-
-          {(search || audienceFilter !== "All" || statusFilter !== "All" || tab !== "All") && (
-            <button
-              onClick={() => {
-                setSearch("");
-                setAudienceFilter("All");
-                setStatusFilter("All");
-                setTab("All");
-              }}
-              className="col-span-2 min-h-11 w-full self-end text-right text-[12px] font-medium text-[#c0392b] hover:underline lg:col-span-1 lg:w-auto lg:self-center"
-            >
-              Reset Filters
-            </button>
-          )}
-        </div>
-      </Card>
-
-      {/* Main Grid: Feed + Right Stats Sidebar */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <div>
-          {/* Category Tabs */}
-          <div className="mb-4 w-full sm:w-fit [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
-            <Tabs tabs={tabs} value={tab} onChange={setTab} />
-          </div>
-
-          {/* List Feed */}
-          <div className="space-y-3">
-            {loading && (
-              <Card className="text-center py-10">
-                <p className="text-[13px]" style={{ color: "#8fa394" }}>
-                  Loading announcements…
-                </p>
-              </Card>
-            )}
-            {error && (
-              <Card className="text-center py-6 border border-red-200 bg-red-50">
-                <p role="alert" className="text-[13px] text-red-700 font-medium">
-                  {error}
-                </p>
-              </Card>
-            )}
-            {!loading && !error && visible.length === 0 && (
-              <Card className="text-center py-12">
-                <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center bg-[#f0f4f1] text-[#3a7d4e]">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-6 h-6">
-                    <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 10-12 0v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                  </svg>
+          {/* Search, Filter Bar */}
+          <Card className="p-3 sm:p-4">
+            <div className="grid min-w-0 grid-cols-2 gap-3 lg:flex lg:items-center lg:justify-between">
+              <div className="col-span-2 grid min-w-0 grid-cols-2 gap-3 lg:flex lg:flex-1 lg:flex-wrap lg:items-center">
+                <div className="col-span-2 min-w-0 lg:col-span-1">
+                  <SearchInput
+                    placeholder="Search announcements, tags, or message…"
+                    value={search}
+                    onChange={setSearch}
+                    className="w-full lg:w-64"
+                  />
                 </div>
-                <p className="text-[14px] font-semibold" style={{ color: "#111c14" }}>
-                  No announcements found
-                </p>
-                <p className="text-[12.5px] mt-1" style={{ color: "#8fa394" }}>
-                  Try adjusting your search criteria or create a new notification broadcast.
-                </p>
-              </Card>
-            )}
-
-            {visible.map((p) => {
-              const statusKey = p.status.toLowerCase();
-              const statusTone = statusToneMap[statusKey] || "gray";
-              const statusLabel = statusLabelMap[statusKey] || p.status;
-
-              return (
-                <Card
-                  key={p.id}
-                  className="flex flex-col sm:flex-row gap-4 transition-shadow hover:shadow-md border border-transparent hover:border-[#e2e8e4]"
-                >
-                  {/* Avatar Icon */}
-                  <div
-                    className="w-10 h-10 rounded-2xl flex items-center justify-center text-white text-[12px] font-semibold flex-shrink-0"
-                    style={{ background: initialsColor(p.title.length) }}
+                <label className="flex min-w-0 flex-col gap-1 text-[12.5px] text-[#5a6b5e] lg:flex-row lg:items-center lg:gap-1.5">
+                  <span className="font-medium">Audience</span>
+                  <select
+                    value={audienceFilter}
+                    onChange={(e) => setAudienceFilter(e.target.value)}
+                    className="h-11 w-full min-w-0 rounded-xl border bg-white px-2.5 text-[12.5px] text-[#111c14] outline-none lg:h-9 lg:w-auto"
+                    style={{ borderColor: "#e2e8e4" }}
                   >
-                    {p.initials}
-                  </div>
+                    <option value="All">All Audiences</option>
+                    {audienceOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label className="flex min-w-0 flex-col gap-1 text-[12.5px] text-[#5a6b5e] lg:flex-row lg:items-center lg:gap-1.5">
+                  <span className="font-medium">Status</span>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="h-11 w-full min-w-0 rounded-xl border bg-white px-2.5 text-[12.5px] text-[#111c14] outline-none lg:h-9 lg:w-auto"
+                    style={{ borderColor: "#e2e8e4" }}
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="sent">Sent / Published</option>
+                    <option value="draft">Draft</option>
+                    <option value="scheduled">Scheduled</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </label>
+              </div>
 
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                      <div className="flex items-center gap-2 min-w-0">
+              {(search || audienceFilter !== "All" || statusFilter !== "All" || tab !== "All") && (
+                <button
+                  onClick={() => {
+                    setSearch("");
+                    setAudienceFilter("All");
+                    setStatusFilter("All");
+                    setTab("All");
+                  }}
+                  className="col-span-2 min-h-11 w-full self-end text-right text-[12px] font-medium text-[#c0392b] hover:underline lg:col-span-1 lg:w-auto lg:self-center"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+          </Card>
+
+          {/* Main Grid: Feed + Right Stats Sidebar */}
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+            <div>
+              {/* Category Tabs */}
+              <div className="mb-4 w-full sm:w-fit [&>div]:grid [&>div]:w-full [&>div]:grid-cols-3 [&>div>button]:justify-center [&>div>button]:text-center sm:[&>div]:flex sm:[&>div]:w-fit sm:[&>div]:grid-cols-none">
+                <Tabs tabs={tabs} value={tab} onChange={setTab} />
+              </div>
+
+              {/* List Feed */}
+              <div className="space-y-3">
+                {loading && (
+                  <Card className="text-center py-10">
+                    <p className="text-[13px]" style={{ color: "#8fa394" }}>
+                      Loading announcements…
+                    </p>
+                  </Card>
+                )}
+                {error && (
+                  <Card className="text-center py-6 border border-red-200 bg-red-50">
+                    <p role="alert" className="text-[13px] text-red-700 font-medium">
+                      {error}
+                    </p>
+                  </Card>
+                )}
+                {!loading && !error && visible.length === 0 && (
+                  <Card className="text-center py-12">
+                    <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center bg-[#f0f4f1] text-[#3a7d4e]">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-6 h-6">
+                        <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 10-12 0v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                      </svg>
+                    </div>
+                    <p className="text-[14px] font-semibold" style={{ color: "#111c14" }}>
+                      No announcements found
+                    </p>
+                    <p className="text-[12.5px] mt-1" style={{ color: "#8fa394" }}>
+                      Try adjusting your search criteria or create a new notification broadcast.
+                    </p>
+                  </Card>
+                )}
+
+                {visible.map((p) => {
+                  const statusKey = p.status.toLowerCase();
+                  const statusTone = statusToneMap[statusKey] || "gray";
+                  const statusLabel = statusLabelMap[statusKey] || p.status;
+                  const isAutomated = Boolean(p.automated || p.scheduleId);
+
+                  return (
+                    <Card
+                      key={p.id}
+                      className="flex flex-col sm:flex-row gap-4 transition-shadow hover:shadow-md border border-transparent hover:border-[#e2e8e4]"
+                    >
+                      {/* Avatar Icon */}
+                      <div
+                        className="w-10 h-10 rounded-2xl flex items-center justify-center text-white text-[12px] font-semibold flex-shrink-0"
+                        style={{ background: initialsColor(p.title.length) }}
+                      >
+                        {p.initials}
+                      </div>
+
+                      {/* Content */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <p
+                              onClick={() => {
+                                setActiveItem(p);
+                                setDetailModalOpen(true);
+                              }}
+                              className="text-[15px] font-semibold cursor-pointer hover:text-[#3a7d4e] transition-colors truncate"
+                              style={{ color: "#111c14" }}
+                            >
+                              {p.title}
+                            </p>
+                            {p.pinned && (
+                              <span
+                                title="Pinned Announcement"
+                                className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#eaf4ee] text-[#2f7043]"
+                              >
+                                <svg viewBox="0 0 24 24" fill={BRAND} stroke="none" className="w-3 h-3">
+                                  <path d="M9 4v6l-2 4h10l-2-4V4M12 18v4M8 4h8" />
+                                </svg>
+                                Pinned
+                              </span>
+                            )}
+                            {isAutomated && (
+                              <span
+                                title="Posted automatically by a schedule"
+                                className="inline-flex flex-shrink-0 items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#eaf1fa] text-[#2b6ca3]"
+                              >
+                                <ClockIcon />
+                                Automated
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Card Action Controls: Quick Pin, Edit, Delete */}
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => togglePin(p)}
+                              title={p.pinned ? "Unpin this announcement" : "Pin this announcement"}
+                              className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14] sm:h-9 sm:w-9"
+                              style={{ borderColor: "#e2e8e4" }}
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill={p.pinned ? BRAND : "none"}
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                className="w-3.5 h-3.5"
+                              >
+                                <path d="M9 4v6l-2 4h10l-2-4V4M12 18v4M8 4h8" />
+                              </svg>
+                            </button>
+                            <IconButton title="Edit Announcement" onClick={() => openEditModal(p)}>
+                              <EditIcon />
+                            </IconButton>
+                            <IconButton
+                              title="Delete Announcement"
+                              danger
+                              onClick={() => {
+                                setActiveItem(p);
+                                setDeleteModalOpen(true);
+                              }}
+                            >
+                              <TrashIcon />
+                            </IconButton>
+                          </div>
+                        </div>
+
                         <p
                           onClick={() => {
                             setActiveItem(p);
                             setDetailModalOpen(true);
                           }}
-                          className="text-[15px] font-semibold cursor-pointer hover:text-[#3a7d4e] transition-colors truncate"
-                          style={{ color: "#111c14" }}
+                          className="text-[13px] leading-relaxed line-clamp-2 cursor-pointer"
+                          style={{ color: "#5a6b5e" }}
                         >
-                          {p.title}
+                          {p.body}
                         </p>
-                        {p.pinned && (
+
+                        <div className="flex flex-wrap items-center gap-2.5 mt-3 pt-2 border-t border-[#f0f4f1]">
+                          <Badge tone={toneForCategory(p.tag)}>{p.tag}</Badge>
+                          <Badge tone={statusTone} dot>
+                            {statusLabel}
+                          </Badge>
                           <span
-                            title="Pinned Announcement"
-                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#eaf4ee] text-[#2f7043]"
+                            className="flex items-center gap-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full"
+                            style={{
+                              color: audienceColor[p.audience] || "#3a7d4e",
+                              background: (audienceColor[p.audience] || "#3a7d4e") + "14",
+                            }}
                           >
-                            <svg viewBox="0 0 24 24" fill={BRAND} stroke="none" className="w-3 h-3">
-                              <path d="M9 4v6l-2 4h10l-2-4V4M12 18v4M8 4h8" />
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3 h-3">
+                              <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
                             </svg>
-                            Pinned
+                            {p.audience}
                           </span>
-                        )}
+                          <span className="text-[12px] ml-auto" style={{ color: "#8fa394" }}>
+                            {formatPublishedAt(p.publishedAt)}
+                          </span>
+                        </div>
                       </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
 
-                      {/* Card Action Controls: Quick Pin, Edit, Delete */}
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => togglePin(p)}
-                          title={p.pinned ? "Unpin this announcement" : "Pin this announcement"}
-                          className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14] sm:h-9 sm:w-9"
-                          style={{ borderColor: "#e2e8e4" }}
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill={p.pinned ? BRAND : "none"}
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            className="w-3.5 h-3.5"
-                          >
-                            <path d="M9 4v6l-2 4h10l-2-4V4M12 18v4M8 4h8" />
-                          </svg>
-                        </button>
+            {/* Right Sidebar */}
+            <div className="space-y-4">
+              {/* Upcoming automated */}
+              <Card>
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-[13px] font-semibold" style={{ color: "#111c14" }}>
+                    Upcoming Automated
+                  </p>
+                  <Badge tone="blue">{activeSchedulesCount}</Badge>
+                </div>
+                {upcomingAll.length === 0 ? (
+                  <p className="text-[12px]" style={{ color: "#8fa394" }}>
+                    Nothing scheduled to post automatically.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {upcomingAll.slice(0, 3).map(({ s, next }) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setView("automated")}
+                        className="flex w-full items-start gap-2 rounded-xl p-2 text-left transition-colors hover:bg-[#f7f9f8]"
+                      >
+                        <span className="mt-0.5 flex-shrink-0 text-[#3f8ecc]">
+                          <ClockIcon className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-medium leading-snug line-clamp-1" style={{ color: "#3d4a41" }}>
+                            {s.title}
+                          </span>
+                          <span className="block text-[11px] mt-0.5" style={{ color: "#8fa394" }}>
+                            {formatNextShort(next)} • {s.audience}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setView("automated")}
+                  className="mt-3 min-h-9 text-[12px] font-semibold hover:underline"
+                  style={{ color: BRAND }}
+                >
+                  Manage all →
+                </button>
+              </Card>
 
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(p)}
-                          title="Edit Announcement"
-                          className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14] sm:h-9 sm:w-9"
-                          style={{ borderColor: "#e2e8e4" }}
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                          </svg>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveItem(p);
-                            setDeleteModalOpen(true);
-                          }}
-                          title="Delete Announcement"
-                          className="flex h-11 w-11 items-center justify-center rounded-xl border text-[#c0392b] transition-colors hover:bg-red-50 sm:h-9 sm:w-9"
-                          style={{ borderColor: "#e2e8e4" }}
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
-                            <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                          </svg>
-                        </button>
+              {/* Pinned Reminders Card */}
+              <Card>
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-[13px] font-semibold" style={{ color: "#111c14" }}>
+                    Pinned Reminders
+                  </p>
+                  <Badge tone="blue">{posts.filter((p) => p.pinned).length}</Badge>
+                </div>
+                <div className="space-y-2.5">
+                  {posts.filter((p) => p.pinned).length === 0 && (
+                    <p className="text-[12px]" style={{ color: "#8fa394" }}>
+                      No pinned announcements.
+                    </p>
+                  )}
+                  {posts
+                    .filter((p) => p.pinned)
+                    .slice(0, 5)
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        onClick={() => {
+                          setActiveItem(p);
+                          setDetailModalOpen(true);
+                        }}
+                        className="flex items-start gap-2 p-2 rounded-xl hover:bg-[#f7f9f8] cursor-pointer transition-colors"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0" style={{ background: BRAND }} />
+                        <div className="min-w-0">
+                          <p className="text-[12.5px] font-medium leading-snug line-clamp-1" style={{ color: "#3d4a41" }}>
+                            {p.title}
+                          </p>
+                          <p className="text-[11px] mt-0.5" style={{ color: "#8fa394" }}>
+                            {p.audience} • {formatPublishedAt(p.publishedAt)}
+                          </p>
+                        </div>
                       </div>
+                    ))}
+                </div>
+              </Card>
+
+              {/* Recipient Groups Card */}
+              <Card>
+                <p className="text-[13px] font-semibold mb-3" style={{ color: "#111c14" }}>
+                  Recipient Groups
+                </p>
+                <div className="space-y-2">
+                  {groups.map((g) => {
+                    const count = posts.filter((p) => p.audience === g).length;
+                    const active = audienceFilter === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setAudienceFilter(active ? "All" : g)}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl hover:bg-[#f7f9f8] transition-colors text-left"
+                        style={{ background: active ? (audienceColor[g] || BRAND) + "12" : "transparent" }}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                          style={{ background: audienceColor[g] || "#3a7d4e" }}
+                        />
+                        <span className="text-[13px] flex-1 font-medium" style={{ color: "#3d4a41" }}>
+                          {g}
+                        </span>
+                        <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: "#8fa394" }}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+
+              {/* Broadcast Status Card */}
+              <Card>
+                <p className="text-[13px] font-semibold mb-3" style={{ color: "#111c14" }}>
+                  Status Breakdown
+                </p>
+                <div className="space-y-2">
+                  {[
+                    { key: "sent", label: "Sent / Published", tone: "green" as const },
+                    { key: "draft", label: "Drafts", tone: "gray" as const },
+                    { key: "scheduled", label: "Scheduled", tone: "blue" as const },
+                    { key: "archived", label: "Archived", tone: "amber" as const },
+                  ].map((st) => {
+                    const count = posts.filter((p) => p.status.toLowerCase() === st.key).length;
+                    const active = statusFilter === st.key;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => setStatusFilter(active ? "All" : st.key)}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[#f7f9f8] transition-colors text-left"
+                        style={{ background: active ? "#eef1ef" : "transparent" }}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Badge tone={st.tone} dot>
+                            {st.label}
+                          </Badge>
+                        </div>
+                        <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: "#8fa394" }}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ====================================================================== */}
+      {/* AUTOMATED VIEW                                                         */}
+      {/* ====================================================================== */}
+      {view === "automated" && (
+        <>
+          <StatGrid columns={4}>
+            <StatCard
+              label="Automations"
+              value={schedules.length}
+              detail="Total automated announcements"
+              hideDetailOnMobile
+              badge={<Badge tone="gray">Total</Badge>}
+            />
+            <StatCard
+              label="Active"
+              value={activeSchedulesCount}
+              valueColor="#2f7043"
+              detail="Currently posting on schedule"
+              hideDetailOnMobile
+              badge={<Badge tone="green">Active</Badge>}
+            />
+            <StatCard
+              label="Paused"
+              value={pausedSchedulesCount}
+              valueColor="#996515"
+              detail="Turned off, not deleted"
+              hideDetailOnMobile
+              badge={<Badge tone="amber">Paused</Badge>}
+            />
+            <StatCard
+              label="Next Run"
+              value={upcomingAll[0] ? formatNextShort(upcomingAll[0].next) : "—"}
+              valueColor="#2b6ca3"
+              detail={upcomingAll[0] ? upcomingAll[0].s.title : "No upcoming runs"}
+              hideDetailOnMobile
+              badge={<Badge tone="blue">Next</Badge>}
+            />
+          </StatGrid>
+
+          <Card>
+            <div className="mb-3">
+              <p className="text-[14px] font-semibold" style={{ color: "#111c14" }}>
+                Automated Announcements
+              </p>
+              <p className="text-[12px]" style={{ color: "#8fa394" }}>
+                Announcements that are posted automatically on a set day, date, and time.
+              </p>
+            </div>
+
+            {schedulesLoading && (
+              <p className="text-[13px] py-6 text-center" style={{ color: "#8fa394" }}>
+                Loading automated announcements…
+              </p>
+            )}
+            {schedulesError && (
+              <p role="alert" className="text-[13px] py-3 text-red-700 font-medium">
+                {schedulesError}
+              </p>
+            )}
+
+            {/* Empty state */}
+            {!schedulesLoading && !schedulesError && schedules.length === 0 && (
+              <div className="py-10 text-center">
+                <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center bg-[#eaf1fa] text-[#2b6ca3]">
+                  <ClockIcon className="w-6 h-6" />
+                </div>
+                <p className="text-[14px] font-semibold" style={{ color: "#111c14" }}>
+                  No automated announcements yet
+                </p>
+                <p className="mx-auto mt-1 max-w-md text-[12.5px]" style={{ color: "#8fa394" }}>
+                  Post reminders automatically every day, week, or month, or once on a chosen date — for example a weekly DTR verification reminder.
+                </p>
+                <div className="mt-4 flex justify-center">
+                  <PrimaryButton onClick={() => openCreateSchedule()}>Create automation</PrimaryButton>
+                </div>
+                <p className="mt-5 text-[11.5px] font-medium uppercase tracking-wide" style={{ color: "#b6c3ba" }}>
+                  Or start from a template
+                </p>
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                  {builtinTemplates.slice(0, 3).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => openCreateSchedule(t.id)}
+                      className="h-9 rounded-full border px-3 text-[12.5px] font-medium transition-colors hover:bg-[#f7f9f8]"
+                      style={{ borderColor: "#e2e8e4", color: "#3d4a41" }}
+                    >
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Desktop table */}
+            {schedules.length > 0 && (
+              <div className="hidden overflow-x-auto lg:block">
+                <table className="w-full min-w-[900px] text-left text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-[#eef1ef]" style={{ color: "#8fa394" }}>
+                      <th className="py-2 pr-3 font-medium">Announcement</th>
+                      <th className="py-2 pr-3 font-medium">Audience</th>
+                      <th className="py-2 pr-3 font-medium">Schedule</th>
+                      <th className="py-2 pr-3 font-medium">Last run</th>
+                      <th className="py-2 pr-3 font-medium">Next run</th>
+                      <th className="py-2 pr-3 font-medium">Active</th>
+                      <th className="py-2 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {schedules.map((s) => (
+                      <tr key={s.id} className="border-b border-[#f4f6f5] align-middle">
+                        <td className="py-2.5 pr-3 max-w-[260px]">
+                          <p className="font-semibold truncate" style={{ color: "#111c14" }}>{s.title}</p>
+                          <div className="mt-1">
+                            <Badge tone={toneForCategory(s.category)}>{s.category}</Badge>
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3">{audiencePill(s.audience)}</td>
+                        <td className="py-2.5 pr-3" style={{ color: "#3d4a41" }}>{describeSchedule(s)}</td>
+                        <td className="py-2.5 pr-3" style={{ color: "#5a6b5e" }}>{lastRunLabel(s)}</td>
+                        <td className="py-2.5 pr-3" style={{ color: "#5a6b5e" }}>{nextRunLabel(s)}</td>
+                        <td className="py-2.5 pr-3">
+                          <Toggle on={s.active} onChange={() => toggleScheduleActive(s)} />
+                        </td>
+                        <td className="py-2.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <IconButton title="Duplicate automation" onClick={() => openDuplicateSchedule(s)}>
+                              <CopyIcon />
+                            </IconButton>
+                            <IconButton title="Edit automation" onClick={() => openEditSchedule(s)}>
+                              <EditIcon />
+                            </IconButton>
+                            <IconButton
+                              title="Delete automation"
+                              danger
+                              onClick={() => {
+                                setActiveSchedule(s);
+                                setScheduleDeleteOpen(true);
+                              }}
+                            >
+                              <TrashIcon />
+                            </IconButton>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Mobile / tablet cards */}
+            {schedules.length > 0 && (
+              <div className="space-y-3 lg:hidden">
+                {schedules.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-2xl border p-3.5"
+                    style={{ borderColor: "#eef1ef", opacity: s.active ? 1 : 0.8 }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold leading-snug" style={{ color: "#111c14" }}>
+                          {s.title}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <Badge tone={toneForCategory(s.category)}>{s.category}</Badge>
+                          {audiencePill(s.audience)}
+                        </div>
+                      </div>
+                      <Toggle on={s.active} onChange={() => toggleScheduleActive(s)} />
                     </div>
 
-                    <p
-                      onClick={() => {
-                        setActiveItem(p);
-                        setDetailModalOpen(true);
-                      }}
-                      className="text-[13px] leading-relaxed line-clamp-2 cursor-pointer"
-                      style={{ color: "#5a6b5e" }}
-                    >
-                      {p.body}
+                    <p className="mt-3 flex items-center gap-1.5 text-[12.5px]" style={{ color: "#3d4a41" }}>
+                      <ClockIcon className="w-3.5 h-3.5" />
+                      {describeSchedule(s)}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-2.5 mt-3 pt-2 border-t border-[#f0f4f1]">
-                      <Badge tone={toneForCategory(p.tag)}>{p.tag}</Badge>
-                      <Badge tone={statusTone} dot>
-                        {statusLabel}
-                      </Badge>
-                      <span
-                        className="flex items-center gap-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full"
-                        style={{
-                          color: audienceColor[p.audience] || "#3a7d4e",
-                          background: (audienceColor[p.audience] || "#3a7d4e") + "14",
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-[12px]">
+                      <div>
+                        <span className="block font-semibold" style={{ color: "#3d4a41" }}>Next run</span>
+                        <span style={{ color: "#8fa394" }}>{nextRunLabel(s)}</span>
+                      </div>
+                      <div>
+                        <span className="block font-semibold" style={{ color: "#3d4a41" }}>Last run</span>
+                        <span style={{ color: "#8fa394" }}>{lastRunLabel(s)}</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-end gap-1 border-t border-[#f0f4f1] pt-2.5">
+                      <IconButton title="Duplicate automation" onClick={() => openDuplicateSchedule(s)}>
+                        <CopyIcon />
+                      </IconButton>
+                      <IconButton title="Edit automation" onClick={() => openEditSchedule(s)}>
+                        <EditIcon />
+                      </IconButton>
+                      <IconButton
+                        title="Delete automation"
+                        danger
+                        onClick={() => {
+                          setActiveSchedule(s);
+                          setScheduleDeleteOpen(true);
                         }}
                       >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3 h-3">
-                          <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                        {p.audience}
-                      </span>
-                      <span className="text-[12px] ml-auto" style={{ color: "#8fa394" }}>
-                        {formatPublishedAt(p.publishedAt)}
-                      </span>
-                    </div>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right Sidebar */}
-        <div className="space-y-4">
-          {/* Pinned Reminders Card */}
-          <Card>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[13px] font-semibold" style={{ color: "#111c14" }}>
-                Pinned Reminders
-              </p>
-              <Badge tone="blue">{posts.filter((p) => p.pinned).length}</Badge>
-            </div>
-            <div className="space-y-2.5">
-              {posts.filter((p) => p.pinned).length === 0 && (
-                <p className="text-[12px]" style={{ color: "#8fa394" }}>
-                  No pinned announcements.
-                </p>
-              )}
-              {posts
-                .filter((p) => p.pinned)
-                .slice(0, 5)
-                .map((p) => (
-                  <div
-                    key={p.id}
-                    onClick={() => {
-                      setActiveItem(p);
-                      setDetailModalOpen(true);
-                    }}
-                    className="flex items-start gap-2 p-2 rounded-xl hover:bg-[#f7f9f8] cursor-pointer transition-colors"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0" style={{ background: BRAND }} />
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium leading-snug line-clamp-1" style={{ color: "#3d4a41" }}>
-                        {p.title}
-                      </p>
-                      <p className="text-[11px] mt-0.5" style={{ color: "#8fa394" }}>
-                        {p.audience} • {formatPublishedAt(p.publishedAt)}
-                      </p>
+                        <TrashIcon />
+                      </IconButton>
                     </div>
                   </div>
                 ))}
-            </div>
+              </div>
+            )}
           </Card>
-
-          {/* Recipient Groups Card */}
-          <Card>
-            <p className="text-[13px] font-semibold mb-3" style={{ color: "#111c14" }}>
-              Recipient Groups
-            </p>
-            <div className="space-y-2">
-              {groups.map((g) => {
-                const count = posts.filter((p) => p.audience === g).length;
-                const active = audienceFilter === g;
-                return (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setAudienceFilter(active ? "All" : g)}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl hover:bg-[#f7f9f8] transition-colors text-left"
-                    style={{ background: active ? (audienceColor[g] || BRAND) + "12" : "transparent" }}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                      style={{ background: audienceColor[g] || "#3a7d4e" }}
-                    />
-                    <span className="text-[13px] flex-1 font-medium" style={{ color: "#3d4a41" }}>
-                      {g}
-                    </span>
-                    <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: "#8fa394" }}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
-
-          {/* Broadcast Status Card */}
-          <Card>
-            <p className="text-[13px] font-semibold mb-3" style={{ color: "#111c14" }}>
-              Status Breakdown
-            </p>
-            <div className="space-y-2">
-              {[
-                { key: "sent", label: "Sent / Published", tone: "green" as const },
-                { key: "draft", label: "Drafts", tone: "gray" as const },
-                { key: "scheduled", label: "Scheduled", tone: "blue" as const },
-                { key: "archived", label: "Archived", tone: "amber" as const },
-              ].map((st) => {
-                const count = posts.filter((p) => p.status.toLowerCase() === st.key).length;
-                const active = statusFilter === st.key;
-                return (
-                  <button
-                    key={st.key}
-                    type="button"
-                    onClick={() => setStatusFilter(active ? "All" : st.key)}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[#f7f9f8] transition-colors text-left"
-                    style={{ background: active ? "#eef1ef" : "transparent" }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Badge tone={st.tone} dot>
-                        {st.label}
-                      </Badge>
-                    </div>
-                    <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: "#8fa394" }}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
-        </div>
-      </div>
-
-      {/* AUTOMATED ANNOUNCEMENTS TABLE */}
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <p className="text-[14px] font-semibold" style={{ color: "#111c14" }}>
-              Automated Announcements
-            </p>
-            <p className="text-[12px]" style={{ color: "#8fa394" }}>
-              Announcements that are posted automatically on a set day, date, and time.
-            </p>
-          </div>
-          <PrimaryButton onClick={openCreateSchedule}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            New Automated
-          </PrimaryButton>
-        </div>
-
-        {schedulesLoading && (
-          <p className="text-[13px] py-6 text-center" style={{ color: "#8fa394" }}>
-            Loading automated announcements…
-          </p>
-        )}
-        {schedulesError && (
-          <p role="alert" className="text-[13px] py-3 text-red-700 font-medium">
-            {schedulesError}
-          </p>
-        )}
-        {!schedulesLoading && !schedulesError && schedules.length === 0 && (
-          <p className="text-[13px] py-6 text-center" style={{ color: "#8fa394" }}>
-            No automated announcements yet.
-          </p>
-        )}
-
-        {schedules.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[#eef1ef]" style={{ color: "#8fa394" }}>
-                  <th className="py-2 pr-3 font-medium">Announcement</th>
-                  <th className="py-2 pr-3 font-medium">Audience</th>
-                  <th className="py-2 pr-3 font-medium">Schedule</th>
-                  <th className="py-2 pr-3 font-medium">Next run</th>
-                  <th className="py-2 pr-3 font-medium">Active</th>
-                  <th className="py-2 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {schedules.map((s) => {
-                  const next = computeNextRun(s);
-                  return (
-                    <tr key={s.id} className="border-b border-[#f4f6f5] align-middle">
-                      <td className="py-2.5 pr-3 max-w-[260px]">
-                        <p className="font-semibold truncate" style={{ color: "#111c14" }}>{s.title}</p>
-                        <div className="mt-1">
-                          <Badge tone={toneForCategory(s.category)}>{s.category}</Badge>
-                        </div>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span
-                          className="text-[12px] font-medium px-2 py-0.5 rounded-full"
-                          style={{
-                            color: audienceColor[s.audience] || "#3a7d4e",
-                            background: (audienceColor[s.audience] || "#3a7d4e") + "14",
-                          }}
-                        >
-                          {s.audience}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3" style={{ color: "#3d4a41" }}>{describeSchedule(s)}</td>
-                      <td className="py-2.5 pr-3" style={{ color: "#5a6b5e" }}>
-                        {!s.active
-                          ? "Paused"
-                          : next
-                          ? next.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-                          : "Finished"}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <Toggle on={s.active} onChange={() => toggleScheduleActive(s)} />
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditSchedule(s)}
-                            title="Edit automated announcement"
-                            className="flex h-9 w-9 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14]"
-                            style={{ borderColor: "#e2e8e4" }}
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
-                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                            </svg>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveSchedule(s);
-                              setScheduleDeleteOpen(true);
-                            }}
-                            title="Delete automated announcement"
-                            className="flex h-9 w-9 items-center justify-center rounded-xl border text-[#c0392b] transition-colors hover:bg-red-50"
-                            style={{ borderColor: "#e2e8e4" }}
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
-                              <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                            </svg>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+        </>
+      )}
 
       {/* CREATE / EDIT MODAL */}
       <Modal
@@ -1819,10 +2121,7 @@ export default function Announcements() {
                   className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-medium hover:bg-[#f7f9f8] sm:h-9 sm:w-auto"
                   style={{ borderColor: "#e2e8e4", color: "#111c14" }}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                  </svg>
+                  <EditIcon />
                   Edit
                 </button>
               )}
@@ -1856,6 +2155,12 @@ export default function Announcements() {
                     <path d="M9 4v6l-2 4h10l-2-4V4M12 18v4M8 4h8" />
                   </svg>
                   Pinned
+                </span>
+              )}
+              {Boolean(activeItem.automated || activeItem.scheduleId) && (
+                <span className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#eaf1fa] text-[#2b6ca3]">
+                  <ClockIcon />
+                  Automated
                 </span>
               )}
             </div>
