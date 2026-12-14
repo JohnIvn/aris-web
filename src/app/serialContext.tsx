@@ -69,12 +69,15 @@ interface SerialContextValue {
   ) => Promise<EnrollResult>;
   cancelEnroll: () => Promise<void>;
   deleteTemplate: (slot: number) => Promise<void>;
+  autoConnectEnabled: boolean;
+  setAutoConnectEnabled: (enabled: boolean) => void;
 }
 
 // ─── Constants & Helpers ─────────────────────────────────────────────────────
 
 const BAUD = 115200;
 const LS_TOKEN_KEY = "aris:enrollment_token";
+const LS_AUTO_CONNECT_KEY = "aris:auto_connect_enabled";
 export const HARDWARE_TOKEN = "3462d5436903429e44f9d0d7d0a0fa6ac7b1e9b14e0fbc67";
 const ENV_TOKEN = (
   (import.meta.env.VITE_HARDWARE_AUTH_TOKEN as string | undefined) ||
@@ -94,6 +97,12 @@ function portLabel(port: SerialPort, idx: number): string {
   return `Serial Port ${idx + 1}`;
 }
 
+export function getAutoConnectPort(
+  ports: readonly SerialPortInfo[],
+): SerialPortInfo | null {
+  return ports.length === 1 ? ports[0] : null;
+}
+
 // ─── Context ─────────────────────────────────────────────────────────────────
 
 const SerialContext = createContext<SerialContextValue | null>(null);
@@ -106,6 +115,14 @@ export function SerialProvider({ children }: { children: ReactNode }) {
   const [usbError, setUsbError] = useState<string | null>(null);
   const [connectedDevice, setConnectedDevice] = useState<ArisHelloData | null>(null);
   const [isEnrolling, setIsEnrolling] = useState(false);
+  const [autoConnectEnabled, setAutoConnectEnabledState] = useState(() => {
+    try {
+      return localStorage.getItem(LS_AUTO_CONNECT_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const autoConnectPausedRef = useRef(false);
 
   // Enrollment token persistence for device authorization (defaults to .env HARDWARE_AUTH_TOKEN)
   const [enrollmentToken, setEnrollmentToken] = useState<string>(() => {
@@ -155,9 +172,21 @@ export function SerialProvider({ children }: { children: ReactNode }) {
     setEnrollmentToken(ENV_TOKEN);
   }, []);
 
+  const setAutoConnectEnabled = useCallback((enabled: boolean) => {
+    if (enabled) autoConnectPausedRef.current = false;
+    try {
+      localStorage.setItem(LS_AUTO_CONNECT_KEY, String(enabled));
+    } catch {
+      // ignore storage errors
+    }
+    setAutoConnectEnabledState(enabled);
+  }, []);
+
   const portRef = useRef<SerialPort | null>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const writerRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
+  const connectingRef = useRef(false);
+  const autoConnectAttemptedPortsRef = useRef(new Set<SerialPort>());
 
   // Active line buffer to handle chunk boundaries
   const readBufferRef = useRef<string>("");
@@ -168,12 +197,17 @@ export function SerialProvider({ children }: { children: ReactNode }) {
       const ports = await navigator.serial.getPorts();
       setAvailablePorts(ports.map((p, i) => ({ port: p, label: portLabel(p, i) })));
       setSelectedPortIdx((prev) => (prev >= ports.length ? -1 : prev));
+      for (const attemptedPort of autoConnectAttemptedPortsRef.current) {
+        if (!ports.includes(attemptedPort)) {
+          autoConnectAttemptedPortsRef.current.delete(attemptedPort);
+        }
+      }
     } catch {
       // ignore
     }
   }, [serialSupported]);
 
-  const disconnect = useCallback(async () => {
+  const closeConnection = useCallback(async () => {
     setUsbState("disconnecting");
     setIsEnrolling(false);
     try {
@@ -194,16 +228,26 @@ export function SerialProvider({ children }: { children: ReactNode }) {
     setUsbError(null);
   }, []);
 
+  const disconnect = useCallback(async () => {
+    autoConnectPausedRef.current = true;
+    await closeConnection();
+  }, [closeConnection]);
+
   // Plug / unplug detection
   useEffect(() => {
     if (!serialSupported) return;
     void refreshSerialPorts();
 
-    const onConnect = () => void refreshSerialPorts();
-    const onDisconnect = (e: Event) => {
+    const onConnect = (e: Event) => {
+      const connectedPort = (e as unknown as { target: SerialPort }).target;
+      autoConnectAttemptedPortsRef.current.delete(connectedPort);
       void refreshSerialPorts();
-      if (portRef.current === (e as unknown as { target: SerialPort }).target) {
-        void disconnect();
+    };
+    const onDisconnect = (e: Event) => {
+      const disconnectedPort = (e as unknown as { target: SerialPort }).target;
+      void refreshSerialPorts();
+      if (portRef.current === disconnectedPort) {
+        void closeConnection();
       }
     };
 
@@ -213,7 +257,7 @@ export function SerialProvider({ children }: { children: ReactNode }) {
       navigator.serial.removeEventListener("connect", onConnect);
       navigator.serial.removeEventListener("disconnect", onDisconnect);
     };
-  }, [serialSupported, refreshSerialPorts, disconnect]);
+  }, [serialSupported, refreshSerialPorts, closeConnection]);
 
   const requestPort = useCallback(async () => {
     if (!serialSupported) return;
@@ -229,7 +273,10 @@ export function SerialProvider({ children }: { children: ReactNode }) {
       await refreshSerialPorts();
       const ports = await navigator.serial.getPorts();
       const idx = ports.indexOf(port);
-      if (idx >= 0) setSelectedPortIdx(idx);
+      if (idx >= 0) {
+        autoConnectPausedRef.current = false;
+        setSelectedPortIdx(idx);
+      }
     } catch {
       // cancelled by user
     }
@@ -329,14 +376,14 @@ export function SerialProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const connect = useCallback(async () => {
-    if (selectedPortIdx < 0 || selectedPortIdx >= availablePorts.length) return;
+  const connectPort = useCallback(async (port: SerialPort) => {
+    if (connectingRef.current) return;
+    connectingRef.current = true;
     setUsbState("connecting");
     setUsbError(null);
     setConnectedDevice(null);
     readBufferRef.current = "";
 
-    const { port } = availablePorts[selectedPortIdx];
     try {
       await port.open({ baudRate: BAUD, dataBits: 8, stopBits: 1, parity: "none" });
       portRef.current = port;
@@ -375,8 +422,38 @@ export function SerialProvider({ children }: { children: ReactNode }) {
       setUsbState("error");
       setUsbError(e instanceof Error ? e.message : "Failed to open serial port.");
       portRef.current = null;
+    } finally {
+      connectingRef.current = false;
     }
-  }, [availablePorts, selectedPortIdx, executeCommand]);
+  }, [executeCommand]);
+
+  const connect = useCallback(async () => {
+    if (selectedPortIdx < 0 || selectedPortIdx >= availablePorts.length) return;
+    autoConnectPausedRef.current = false;
+    const { port } = availablePorts[selectedPortIdx];
+    autoConnectAttemptedPortsRef.current.add(port);
+    await connectPort(port);
+  }, [availablePorts, selectedPortIdx, connectPort]);
+
+  useEffect(() => {
+    if (
+      !serialSupported ||
+      (usbState !== "idle" && usbState !== "error") ||
+      !autoConnectEnabled ||
+      autoConnectPausedRef.current
+    ) {
+      return;
+    }
+
+    const candidate = getAutoConnectPort(availablePorts);
+    if (!candidate || autoConnectAttemptedPortsRef.current.has(candidate.port)) {
+      return;
+    }
+
+    autoConnectAttemptedPortsRef.current.add(candidate.port);
+    setSelectedPortIdx(availablePorts.indexOf(candidate));
+    void connectPort(candidate.port);
+  }, [availablePorts, autoConnectEnabled, connectPort, serialSupported, usbState]);
 
   // Real Hardware Fingerprint Enrollment
   const enroll = useCallback(
@@ -469,6 +546,8 @@ export function SerialProvider({ children }: { children: ReactNode }) {
         enroll,
         cancelEnroll,
         deleteTemplate,
+        autoConnectEnabled,
+        setAutoConnectEnabled,
       }}
     >
       {children}

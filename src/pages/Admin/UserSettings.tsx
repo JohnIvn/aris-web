@@ -1,6 +1,7 @@
 import { useRef, useState, useMemo } from "react";
 import { BRAND } from "@/config/navigation";
 import { useAuth } from "@/app/authContext";
+import { useSerial } from "@/app/serialContext";
 import { useResource } from "@/hooks/useResource";
 import { saveResource } from "@/services/dataSource";
 import getBaseUrl from "@/utils/GetBaseUrl";
@@ -63,6 +64,7 @@ type UserProfileData = {
 
 export default function UserSettings() {
   const { user } = useAuth();
+  const { autoConnectEnabled, setAutoConnectEnabled } = useSerial();
 
   const nameParts = (user?.name || "").trim().split(/\s+/);
   const initialFirstName = nameParts[0] || "";
@@ -460,17 +462,36 @@ export default function UserSettings() {
 
           <Card className="flex-1 min-h-0">
             <p className="text-[15px] font-semibold mb-1" style={{ color: "#111c14" }}>
-              Notifications
+              Preferences
             </p>
-            <Row title="Desktop notifications" desc="Show alerts in the browser.">
-              <Toggle on={prefs.desktop} onChange={() => setPref("desktop")} />
-            </Row>
-            <Row title="Weekly digest" desc="A Monday summary of campus activity.">
-              <Toggle on={prefs.weekly} onChange={() => setPref("weekly")} />
-            </Row>
-            <Row title="Mentions only" desc="Only notify when directly mentioned.">
-              <Toggle on={prefs.mentions} onChange={() => setPref("mentions")} />
-            </Row>
+            <div className="mt-2">
+              <p className="text-[12px] font-semibold" style={{ color: "#536258" }}>
+                Hardware
+              </p>
+              <Row
+                title="Automatic authenticator connection"
+                desc="Connect to one authorized ARIS USB port when detected. Grant access once using Add Port."
+              >
+                <Toggle
+                  on={autoConnectEnabled}
+                  onChange={setAutoConnectEnabled}
+                />
+              </Row>
+            </div>
+            <div className="mt-3">
+              <p className="text-[12px] font-semibold" style={{ color: "#536258" }}>
+                Notifications
+              </p>
+              <Row title="Desktop notifications" desc="Show alerts in the browser.">
+                <Toggle on={prefs.desktop} onChange={() => setPref("desktop")} />
+              </Row>
+              <Row title="Weekly digest" desc="A Monday summary of campus activity.">
+                <Toggle on={prefs.weekly} onChange={() => setPref("weekly")} />
+              </Row>
+              <Row title="Mentions only" desc="Only notify when directly mentioned.">
+                <Toggle on={prefs.mentions} onChange={() => setPref("mentions")} />
+              </Row>
+            </div>
           </Card>
         </div>
       </div>
