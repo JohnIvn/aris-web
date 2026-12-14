@@ -1099,27 +1099,21 @@ export default function Approvals() {
           }
         />
 
-        {open.type === "AR" ? (
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-            <Card className="min-w-0 p-4 sm:p-5 xl:col-span-5">
-              {reviewPanel}
-            </Card>
-            <Card className="min-w-0 p-4 sm:p-5 xl:sticky xl:top-4 xl:col-span-7">
-              <CardHeader
-                title="Document Preview"
-                titleColor="#111c14"
-                description="Rendered Word (.docx) Accomplishment Report."
-              />
-              <div className="mt-3">
-                <DocumentPreviewSection type={open.type} record={open.record} embedded />
-              </div>
-            </Card>
-          </div>
-        ) : (
-          <Card className="min-w-0 p-4 sm:p-5">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+          <Card className="min-w-0 p-4 sm:p-5 xl:col-span-5">
             {reviewPanel}
           </Card>
-        )}
+          <Card className="min-w-0 p-4 sm:p-5 xl:sticky xl:top-4 xl:col-span-7">
+            <CardHeader
+              title="Document Preview"
+              titleColor="#111c14"
+              description={open.type === "DTR" ? "Submitted Daily Time Record (.docx)." : "Rendered Word (.docx) Accomplishment Report."}
+            />
+            <div className="mt-3">
+              <DocumentPreviewSection type={open.type} record={open.record} embedded />
+            </div>
+          </Card>
+        </div>
 
         {/* Confirmation Modal for approval decisions */}
         <Modal

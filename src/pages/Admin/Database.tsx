@@ -605,9 +605,22 @@ export default function Database() {
     }, 1200);
   };
 
-  const handleDownload = (b: (typeof initialBackups)[number]) => {
+  const handleDownload = async (b: (typeof initialBackups)[number]) => {
     setBannerMessage(`Preparing download link for ${b.name}...`);
-    setTimeout(() => setBannerMessage(`Download started for ${b.name}`), 1000);
+    try {
+      const { url } = await saveResource<{ url: string }>(
+        `/system/database/backups/${encodeURIComponent(b.id)}/download`, undefined, "POST",
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = b.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setBannerMessage(`Download requested for ${b.name}.`);
+    } catch (reason) {
+      setBannerMessage(reason instanceof Error ? reason.message : "Unable to download backup.");
+    }
   };
 
   return (
