@@ -125,7 +125,7 @@ type Allocation = {
   section: string;
   academic_year: string;
   semester: string;
-  class_type: "Online" | "Hybrid" | "F2F";
+  class_type: "Online" | "Hybrid" | "Face to Face";
   schedules: Schedule[];
   course_units: number;
   room?: string | null;
@@ -305,9 +305,9 @@ function normalizeAllocationItems(value: unknown): Allocation[] {
     class_type:
       allocation.class_type === "Online" ||
       allocation.class_type === "Hybrid" ||
-      allocation.class_type === "F2F"
+      allocation.class_type === "Face to Face"
         ? allocation.class_type
-        : "F2F",
+        : "Face to Face",
     schedules: normalizeScheduleRows(allocation.schedules),
   })) as Allocation[];
 }
@@ -437,7 +437,7 @@ const emptyForm = (defaults: Partial<AllocationForm> = {}): AllocationForm => ({
   section: "",
   academic_year: defaults.academic_year ?? "",
   semester: defaults.semester ?? "",
-  class_type: "F2F",
+  class_type: "Face to Face",
   schedules: [],
   room: "",
 });
@@ -754,7 +754,7 @@ const fieldCls = (invalid?: boolean) =>
   }`;
 
 const TYPE_STYLE: Record<Allocation["class_type"], string> = {
-  F2F: "bg-[#edf6ef] text-[#28633b] ring-[#cfe5d5]",
+  "Face to Face": "bg-[#edf6ef] text-[#28633b] ring-[#cfe5d5]",
   Hybrid: "bg-amber-50 text-amber-800 ring-amber-200",
   Online: "bg-sky-50 text-sky-800 ring-sky-200",
 };
@@ -2838,7 +2838,7 @@ export default function ProfessorAllocation() {
         >
           <PanelHeader
             title="Room Schedule"
-            subtitle="Read-only weekly view of F2F and Hybrid room bookings."
+            subtitle="Read-only weekly view of Face to Face and Hybrid room bookings."
             closeLabel="Close room schedule"
             onClose={() => setRoomScheduleOpen(false)}
           />
@@ -3225,7 +3225,7 @@ export default function ProfessorAllocation() {
                   }}
                   className={fieldCls(Boolean(displayedErrors.class_type?.length))}
                 >
-                  {["Online", "Hybrid", "F2F"].map((item) => (
+                  {["Online", "Hybrid", "Face to Face"].map((item) => (
                     <option key={item} value={item}>
                       {item}
                     </option>
@@ -3763,7 +3763,7 @@ export default function ProfessorAllocation() {
               }}
             >
               <option value="">All class types</option>
-              {["Online", "Hybrid", "F2F"].map((item) => (
+              {["Online", "Hybrid", "Face to Face"].map((item) => (
                 <option key={item}>{item}</option>
               ))}
             </SelectFilter>
