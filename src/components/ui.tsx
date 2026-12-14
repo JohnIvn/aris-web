@@ -1023,7 +1023,7 @@ export function SubmissionDetail({
         </DetailSection>
       )}
 
-      {type === "AR" && showDocumentPreview && <ArDocumentPreviewSection record={r} />}
+      {type === "AR" && showDocumentPreview && <DocumentPreviewSection type={type} record={r} />}
 
       <DetailSection title="Status & Review">
         <div className="space-y-3">
@@ -1043,10 +1043,12 @@ export function SubmissionDetail({
   );
 }
 
-export function ArDocumentPreviewSection({
+export function DocumentPreviewSection({
+  type,
   record,
   embedded = false,
 }: {
+  type: RecordKind;
   record: RecordPayload;
   embedded?: boolean;
 }) {
@@ -1058,7 +1060,7 @@ export function ArDocumentPreviewSection({
   const attachedContent = record.exportFile?.content;
   const fileName =
     record.exportFile?.name ||
-    `${record.reference || "Accomplishment_Report"}.docx`;
+    `${record.reference || (type === "DTR" ? "Daily_Time_Record" : "Accomplishment_Report")}.docx`;
 
   const { attachedBytes, decodeError } = useMemo(() => {
     if (!attachedContent) return { attachedBytes: null, decodeError: null };
@@ -1074,7 +1076,7 @@ export function ArDocumentPreviewSection({
 
   useEffect(() => {
     setRenderError(null);
-    if (attachedContent) {
+    if (attachedContent || type === "DTR") {
       setGeneratedBytes(null);
       setGenError(null);
       setGenerating(false);
@@ -1108,7 +1110,7 @@ export function ArDocumentPreviewSection({
     return () => {
       cancelled = true;
     };
-  }, [attachedContent, record]);
+  }, [attachedContent, record, type]);
 
   const activeBytes = attachedBytes ?? generatedBytes;
   const errorMessage = decodeError || genError || renderError;
@@ -1132,7 +1134,9 @@ export function ArDocumentPreviewSection({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const body = (
+  const body = type === "DTR" && !attachedContent ? (
+    <p className="text-[13px] text-[#5a6b5e]">This DTR submission has no saved Word document.</p>
+  ) : (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span

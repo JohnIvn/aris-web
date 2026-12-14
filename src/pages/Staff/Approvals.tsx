@@ -5,7 +5,7 @@ import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
 import { saveResource } from "@/services/dataSource";
 import {
-  ArDocumentPreviewSection,
+  DocumentPreviewSection,
   Card,
   CardHeader,
   PageTitle,
@@ -1103,7 +1103,7 @@ export default function Approvals() {
                 description="Rendered Word (.docx) Accomplishment Report."
               />
               <div className="mt-3">
-                <ArDocumentPreviewSection record={open.record} embedded />
+                <DocumentPreviewSection type={open.type} record={open.record} embedded />
               </div>
             </Card>
           </div>

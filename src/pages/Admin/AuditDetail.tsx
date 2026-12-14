@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useResource } from "@/hooks/useResource";
 import {
-  ArDocumentPreviewSection,
+  DocumentPreviewSection,
   Badge,
   Card,
   CardHeader,
@@ -158,36 +158,9 @@ export default function AuditDetail() {
         <p>This permanently deletes submission <strong>{log.record.reference}</strong>. {log.actor} must submit a new {log.type} for {log.record.period}.</p>
         {deleteError && <p role="alert" className="mt-2 text-sm text-red-700">{deleteError}</p>}
       </Modal>
-      {log.type === "AR" ? (
-        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-          {/* Left: Submission Detail */}
-          <Card className="min-w-0 p-4 sm:p-5 xl:col-span-5">
-            <SubmissionDetail
-              record={log.record}
-              type={log.type}
-              status={log.result}
-              initials={log.init}
-              colorIndex={idx}
-              loggedAt={log.time}
-              event={`${log.action} · ${log.target}`}
-              showDocumentPreview={false}
-            />
-          </Card>
-
-          {/* Right: Document Preview */}
-          <Card className="min-w-0 p-4 sm:p-5 xl:sticky xl:top-4 xl:col-span-7">
-            <CardHeader
-              title="Document Preview"
-              titleColor="#111c14"
-              description="Rendered Word (.docx) Accomplishment Report."
-            />
-            <div className="mt-3">
-              <ArDocumentPreviewSection record={log.record} embedded />
-            </div>
-          </Card>
-        </div>
-      ) : (
-        <Card className="min-w-0 p-4 sm:p-5">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+        {/* Left: Submission Detail */}
+        <Card className="min-w-0 p-4 sm:p-5 xl:col-span-5">
           <SubmissionDetail
             record={log.record}
             type={log.type}
@@ -199,7 +172,19 @@ export default function AuditDetail() {
             showDocumentPreview={false}
           />
         </Card>
-      )}
+
+        {/* Right: Document Preview */}
+        <Card className="min-w-0 p-4 sm:p-5 xl:sticky xl:top-4 xl:col-span-7">
+          <CardHeader
+            title="Document Preview"
+            titleColor="#111c14"
+            description={log.type === "DTR" ? "Daily Time Record (.docx)" : "Accomplishment Report (.docx)"}
+          />
+          <div className="mt-3">
+            <DocumentPreviewSection key={log.record.reference} type={log.type} record={log.record} embedded />
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }
