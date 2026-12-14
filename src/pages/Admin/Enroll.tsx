@@ -412,6 +412,21 @@ export default function Enroll() {
       return;
     }
 
+    if (scanStep === "matched") {
+      try {
+        await serialDeleteTemplate(slotNum);
+      } catch (err: unknown) {
+        setModalFeedback({
+          type: "error",
+          message:
+            err instanceof Error
+              ? `Could not remove the previous unsaved fingerprint from slot #${slotNum}: ${err.message}`
+              : `Could not remove the previous unsaved fingerprint from slot #${slotNum}.`,
+        });
+        return;
+      }
+    }
+
     setScanStep("scanning_1");
     setScanProgress(20);
     try {
@@ -1291,7 +1306,8 @@ export default function Enroll() {
                   max={127}
                   value={assignedSlotId}
                   onChange={(e) => setAssignedSlotId(e.target.value)}
-                  className="w-full h-9 px-3 text-[13px] font-mono rounded-xl border border-[#d6dfd8] focus:outline-none focus:border-[#3a7d4e]"
+                  disabled={scanStep !== "idle" || isEnrolling}
+                  className="w-full h-9 px-3 text-[13px] font-mono rounded-xl border border-[#d6dfd8] focus:outline-none focus:border-[#3a7d4e] disabled:cursor-not-allowed disabled:bg-[#f1f4f1] disabled:text-[#8fa394]"
                   placeholder="e.g. 5"
                 />
                 {occupiedSlotNumbers.has(parseInt(assignedSlotId, 10)) && (
