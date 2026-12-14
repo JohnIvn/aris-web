@@ -140,6 +140,7 @@ const roleColor: Record<string, string> = {
   Secretary: "#3f8ecc",
   HR: "#8a63c4",
   Accounting: "#d99a2b",
+  Head: "#326779",
 };
 
 function staffImportValidationFrom(
@@ -558,7 +559,7 @@ export default function Staff() {
     address: person.address ?? null,
   }));
   const setStaff = (nextStaff: StaffMember[]) => setResourceStaff(nextStaff);
-  const tabs = ["All", "Checker", "Secretary", "HR", "Accounting"];
+  const tabs = ["All", "Checker", "Secretary", "HR", "Accounting", "Head"];
 
   const loadedDeptNames =
     Array.isArray(deptResources) && deptResources.length > 0
@@ -874,6 +875,7 @@ export default function Staff() {
     Checker: staff.filter((s) => s.role === "Checker").length,
     Secretary: staff.filter((s) => s.role === "Secretary").length,
     HR: staff.filter((s) => s.role === "HR").length,
+    Head: staff.filter((s) => s.role === "Head").length,
     Accounting: staff.filter((s) => s.role === "Accounting").length,
   };
 
@@ -929,7 +931,7 @@ export default function Staff() {
     <div className="pb-2">
       <PageTitle
         title="Staff Management"
-        subtitle="Support staff by role — checkers, secretaries, HR, and accounting."
+        subtitle="Support staff by role — checkers, secretaries, HR, accounting, and heads."
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             <GhostButton className="w-full justify-center sm:w-auto" onClick={() => void downloadTemplate()}>
@@ -1160,18 +1162,13 @@ export default function Staff() {
       )}
       <StatGrid
         columns={2}
-        className="mb-4 grid-cols-2 sm:grid-cols-4 lg:!grid-cols-5"
+        className="mb-4 grid-cols-2 sm:grid-cols-4 lg:!grid-cols-6"
       >
         <StatCard label="Total Staff" value={staff.length} />
 
-        {(["Checker", "Secretary", "HR", "Accounting"] as const).map((r) => (
+        {(["Checker", "Secretary", "HR", "Accounting", "Head"] as const).map((r) => (
           <StatCard
             key={r}
-            className={
-              r === "Accounting"
-                ? "col-span-2 w-[48%] sm:col-span-1 sm:w-full mx-auto"
-                : ""
-            }
             label={
               <span className="flex items-center gap-1.5">
                 <span
@@ -1359,7 +1356,7 @@ export default function Staff() {
         initialMode={modalMode}
         data={getStaffModalData(selected)}
         departmentOptions={modalDepartments}
-        roleOrRankOptions={["Checker", "Secretary", "HR", "Accounting"]}
+        roleOrRankOptions={["Checker", "Secretary", "HR", "Accounting", "Head"]}
         roleOrRankLabel="Role"
         statusOptions={[
           { label: "Active", value: "Active" },

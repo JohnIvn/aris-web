@@ -767,7 +767,7 @@ function StaffDashboard() {
 
   const { data: fetchedQueue } = useResource<ApprovalItem[]>("/approvals", []);
   const allQueue = Array.isArray(fetchedQueue) && fetchedQueue.length > 0 ? fetchedQueue : approvalQueue || [];
-  const queue = useMemo(() => allQueue.filter((i) => i.stage === staffRole), [allQueue, staffRole]);
+  const queue = useMemo(() => staffRole === "Head" ? allQueue : allQueue.filter((i) => i.stage === staffRole), [allQueue, staffRole]);
 
   const pendingQueue = useMemo(
     () => queue.filter((i) => i.status === "Pending"),

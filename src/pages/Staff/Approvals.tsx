@@ -56,6 +56,7 @@ const STAGE_OWNER: Record<string, string> = {
 };
 
 const STAGE_COLOR: Record<string, string> = {
+  Head: "#326779",
   Checker: "#3a7d4e",
   Secretary: "#3f8ecc",
   HR: "#8a63c4",
@@ -119,6 +120,7 @@ export const getNextStage = (item: ApprovalItem): ApprovalStageItem | undefined 
 export function normalizeStaffRole(position?: string | null): string {
   if (!position) return "Checker";
   const p = position.trim().toLowerCase();
+  if (p === "head") return "Head";
   if (p.includes("check")) return "Checker";
   if (p.includes("sec")) return "Secretary";
   if (p.includes("hr") || p.includes("human")) return "HR";
@@ -226,6 +228,9 @@ function stageStatus(
   if (it.status === "Approved") {
     return { label: "Done", tone: "green", note: "cleared for payroll" };
   }
+  if (role?.trim().toLowerCase() === "head" && it.status === "Pending") {
+    return { label: "Pending", tone: "amber", note: `at ${it.stage}` };
+  }
   if (mine === -1) {
     return { label: it.status, tone: "amber", note: `at ${it.stage}` };
   }
@@ -266,7 +271,7 @@ function StageProgress({ item }: { item: ApprovalItem }) {
       <div className="flex items-center gap-1.5 mt-4 flex-wrap">
         {stages.map((stg, i) => {
           const isRejected = rejected && i === at;
-          const isDone = !isRejected && (finished || i < at);
+          const isDone = !isRejected && ((finished && i === at) || i < at);
           const isCurrent = !isRejected && !isDone && i === at;
           const bg = isRejected
             ? "#fbecec"
@@ -329,7 +334,7 @@ function StageProgress({ item }: { item: ApprovalItem }) {
                     <path d="M6 6l12 12M18 6L6 18" />
                   </svg>
                 )}
-                {stg.label}
+                {stg.label}{finished && i > at ? " (skipped)" : ""}
               </span>
             </span>
           );
@@ -449,6 +454,7 @@ export default function Approvals() {
   const staffPosition = profile?.position || user?.position || "";
   const detectedRole: StageRole = normalizeStaffRole(staffPosition);
   const role: StageRole = detectedRole;
+  const isHead = user?.role === "staff" && role === "Head";
   const staffName =
     [profile?.firstname, profile?.lastname].filter(Boolean).join(" ") ||
     user?.name ||
@@ -474,11 +480,11 @@ export default function Approvals() {
 
   // Filter items strictly scoped to the staff member's position/stage
   const scopedQueue = useMemo(() => {
-    if (user?.role === "admin" || user?.role === "administrator") return queue;
+    if (isHead || user?.role === "admin" || user?.role === "administrator") return queue;
     return queue.filter((it) =>
       matchesUserPosition(staffPosition || role, it.stageRole, it.stage),
     );
-  }, [queue, user, staffPosition, role]);
+  }, [queue, user, staffPosition, role, isHead]);
 
   const open = scopedQueue.find((it) => it.id === openId) ?? queue.find((it) => it.id === openId) ?? null;
   const isResubmission = Boolean(
@@ -488,7 +494,7 @@ export default function Approvals() {
         open.record?.notes?.toLowerCase().includes("resubmit"))
   );
   const openStatus = open ? stageStatus(open, role) : null;
-  const next = useMemo(() => (open ? getNextStage(open) : undefined), [open]);
+  const next = useMemo(() => (open && !isHead ? getNextStage(open) : undefined), [open, isHead]);
   const isTerminal = useMemo(() => {
     if (!open) return false;
     if (open.stages && open.stages.length > 0) {
@@ -500,8 +506,8 @@ export default function Approvals() {
 
   const canAct =
     !!open &&
-    (open.status === "Pending" || (isTerminal && open.status !== "Approved")) &&
-    (user?.role === "admin" ||
+    (open.status === "Pending" || (!isHead && isTerminal && open.status !== "Approved")) &&
+    (isHead || user?.role === "admin" ||
       user?.role === "administrator" ||
       matchesUserPosition(staffPosition || role, open.stageRole, open.stage));
 
@@ -732,7 +738,7 @@ export default function Approvals() {
 
   const decide = async (item: ApprovalItem, action: "Approve" | "Disapprove") => {
     const reviewer = `${staffName} (${role})`;
-    const target = getNextStage(item);
+    const target = isHead ? undefined : getNextStage(item);
     const nowStr = new Date().toLocaleString("en-US", {
       month: "short",
       day: "numeric",
@@ -747,7 +753,7 @@ export default function Approvals() {
         ? `Disapproved at the ${item.stage} stage. Returned to the faculty for correction.`
         : target
           ? `Approved at the ${item.stage} stage. Forwarded to ${target.label}.`
-          : "Approved at the final stage and cleared for payroll.";
+          : (isHead ? "Approved by Head and cleared for payroll." : "Approved at the final stage and cleared for payroll.");
 
     const decisionRemark = remark.trim() || defaultRemark;
 
@@ -1040,28 +1046,30 @@ export default function Approvals() {
               <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
                 {next
                   ? `Approving forwards this to ${next.label}.`
-                  : "Final stage — approving clears it for payroll."}
+                  : isHead ? "Approving skips all remaining stages and calculates payroll." : "Final stage — approving clears it for payroll."}
               </p>
               <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setPendingDecision({ item: open, action: "Disapprove" })}
-                  className="h-9 px-4 rounded-xl text-[13px] font-semibold border transition-colors hover:bg-[#fdf3f2] cursor-pointer"
-                  style={{
-                    borderColor: "#edc9c5",
-                    color: "#c0392b",
-                    background: "#fff",
-                  }}
-                >
-                  Disapprove &amp; return
-                </button>
+                {!isHead && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDecision({ item: open, action: "Disapprove" })}
+                    className="h-9 px-4 rounded-xl text-[13px] font-semibold border transition-colors hover:bg-[#fdf3f2] cursor-pointer"
+                    style={{
+                      borderColor: "#edc9c5",
+                      color: "#c0392b",
+                      background: "#fff",
+                    }}
+                  >
+                    Disapprove &amp; return
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setPendingDecision({ item: open, action: "Approve" })}
                   className="h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition-transform active:scale-[0.99] cursor-pointer"
                   style={{ background: BRAND }}
                 >
-                  {isTerminal
+                  {isTerminal || isHead
                     ? "Approve & Clear for Payroll"
                     : next
                       ? `Approve & forward to ${next.label}`
@@ -1276,7 +1284,7 @@ export default function Approvals() {
                 className="text-[13px] font-semibold"
                 style={{ color: "#111c14" }}
               >
-                {role} Approval Stage
+                {isHead ? "All approval stages" : `${role} Approval Stage`}
               </p>
               <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
                 {staffName} · {awaiting} submission(s) awaiting your action

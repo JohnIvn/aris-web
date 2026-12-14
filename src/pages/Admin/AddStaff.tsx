@@ -40,6 +40,7 @@ const FALLBACK_ROLES: RoleOption[] = [
   { key: "Checker", prefix: "CHK", color: "#3a7d4e" },
   { key: "Secretary", prefix: "SEC", color: "#3f8ecc" },
   { key: "HR", prefix: "HR", color: "#8a63c4" },
+  { key: "Head", prefix: "HEAD", color: "#326779" },
   { key: "Accounting", prefix: "ACC", color: "#d99a2b" },
 ];
 

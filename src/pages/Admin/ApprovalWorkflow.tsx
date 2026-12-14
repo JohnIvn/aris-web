@@ -471,6 +471,13 @@ export default function ApprovalWorkflow() {
             </p>
           )}
         </div>
+        <div className="mt-3 border-t border-[#e1e9e4] pt-3">
+          <p className="text-xs font-semibold text-[#326779]">Head approval</p>
+          <p className="mt-1 text-xs text-[#52655a]">
+            Head can approve a pending {activeTab} at any stage. This skips the remaining reviews,
+            calculates payroll, and completes the submission.
+          </p>
+        </div>
       </Card>
 
 
