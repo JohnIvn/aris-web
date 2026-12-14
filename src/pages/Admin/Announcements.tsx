@@ -35,6 +35,37 @@ export type Announcement = {
   initials: string;
 };
 
+export type AnnouncementTemplate = {
+  id: string;
+  name: string;
+  title: string;
+  body: string;
+  category: string;
+  audience: string;
+  isPinned?: boolean;
+  builtin?: boolean;
+};
+
+export type ScheduleFrequency = "once" | "daily" | "weekly" | "monthly";
+
+export type AnnouncementSchedule = {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  audience: string;
+  isPinned: boolean;
+  frequency: ScheduleFrequency;
+  time: string; // "HH:mm"
+  daysOfWeek: number[]; // 0 = Sun ... 6 = Sat (weekly)
+  dayOfMonth: number; // 1-31 (monthly)
+  startDate: string; // "YYYY-MM-DD"
+  endDate?: string | null;
+  active: boolean;
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+};
+
 const audienceColor: Record<string, string> = {
   Everyone: "#3a7d4e",
   HR: "#8a63c4",
@@ -60,6 +91,69 @@ const categoryOptions = [
   { key: "General", desc: "General information & notices", tone: "gray" as const, color: "#5a6b5e" },
   { key: "Urgent", desc: "High priority immediate attention", tone: "red" as const, color: "#c0392b" },
 ];
+
+// Ready-made announcements (no typing needed). Custom ones are loaded from the backend.
+const builtinTemplates: AnnouncementTemplate[] = [
+  {
+    id: "builtin:ar-deadline",
+    name: "AR submission deadline",
+    title: "AR submission closes soon",
+    body: "Reminder: Please submit your Accomplishment Reports before the deadline. Late submissions may not be processed for this period.",
+    category: "AR / DTR",
+    audience: "Professors",
+    isPinned: false,
+    builtin: true,
+  },
+  {
+    id: "builtin:dtr-reminder",
+    name: "DTR verification reminder",
+    title: "DTR verification reminder",
+    body: "Please review and verify your Daily Time Record entries. Report any discrepancies to HR as soon as possible.",
+    category: "AR / DTR",
+    audience: "Everyone",
+    isPinned: false,
+    builtin: true,
+  },
+  {
+    id: "builtin:maintenance",
+    name: "System maintenance",
+    title: "Scheduled system maintenance",
+    body: "The system will undergo scheduled maintenance. Some features may be unavailable during this time. Please save your work beforehand.",
+    category: "System",
+    audience: "Everyone",
+    isPinned: false,
+    builtin: true,
+  },
+  {
+    id: "builtin:holiday",
+    name: "Holiday / no classes notice",
+    title: "Holiday notice",
+    body: "Please be advised that the office will be closed for the upcoming holiday. Regular operations resume on the next working day.",
+    category: "General",
+    audience: "Everyone",
+    isPinned: false,
+    builtin: true,
+  },
+  {
+    id: "builtin:urgent",
+    name: "Urgent notice",
+    title: "Urgent: immediate attention required",
+    body: "This is an urgent notice. Please read and act on the instructions below immediately.",
+    category: "Urgent",
+    audience: "Everyone",
+    isPinned: true,
+    builtin: true,
+  },
+];
+
+const frequencyLabels: Record<ScheduleFrequency, string> = {
+  once: "Once (specific date)",
+  daily: "Every day",
+  weekly: "Every week",
+  monthly: "Every month",
+};
+
+const weekdayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const toneForCategory = (category: string): "green" | "amber" | "blue" | "red" | "gray" => {
   if (category === "System") return "amber";
@@ -91,6 +185,122 @@ const formatPublishedAt = (value: string | null | undefined) => {
     : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 };
 
+// ---- helpers for the new features ----
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+// ISO string -> value usable by <input type="datetime-local"> (local time)
+const toLocalInput = (value: string | null | undefined) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+const toDateInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+const formatTime12 = (time: string) => {
+  const [h, m] = (time || "08:00").split(":").map(Number);
+  const hour = ((h + 11) % 12) + 1;
+  return `${hour}:${pad2(m || 0)} ${h >= 12 ? "PM" : "AM"}`;
+};
+
+const describeSchedule = (s: AnnouncementSchedule) => {
+  const at = formatTime12(s.time);
+  if (s.frequency === "once") return `Once on ${s.startDate} at ${at}`;
+  if (s.frequency === "daily") return `Every day at ${at}`;
+  if (s.frequency === "weekly") {
+    const days = [...(s.daysOfWeek || [])].sort().map((d) => weekdayLabels[d]).join(", ");
+    return `Every ${days || "week"} at ${at}`;
+  }
+  return `Monthly on day ${s.dayOfMonth} at ${at}`;
+};
+
+// Next run (display only; the backend is the one that actually fires it)
+const computeNextRun = (s: AnnouncementSchedule): Date | null => {
+  if (!s.active || !s.startDate) return null;
+  const [h, m] = (s.time || "08:00").split(":").map(Number);
+  const now = new Date();
+  const start = new Date(`${s.startDate}T00:00:00`);
+  const end = s.endDate ? new Date(`${s.endDate}T23:59:59`) : null;
+  const cursor = new Date(Math.max(now.getTime(), start.getTime()));
+  cursor.setHours(0, 0, 0, 0);
+  for (let i = 0; i < 800; i++) {
+    const cand = new Date(cursor);
+    cand.setDate(cursor.getDate() + i);
+    cand.setHours(h, m, 0, 0);
+    if (cand <= now || cand < start) continue;
+    if (end && cand > end) return null;
+    if (s.frequency === "once") {
+      if (toDateInput(cand) === s.startDate) return cand;
+      continue;
+    }
+    if (s.frequency === "daily") return cand;
+    if (s.frequency === "weekly" && (s.daysOfWeek || []).includes(cand.getDay())) return cand;
+    if (s.frequency === "monthly" && cand.getDate() === s.dayOfMonth) return cand;
+  }
+  return null;
+};
+
+// Small reusable template picker used by both modals
+function TemplatePicker({
+  templates,
+  selectedId,
+  onSelect,
+  onSaveCurrent,
+  onDeleteSelected,
+  busy,
+}: {
+  templates: AnnouncementTemplate[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+  onSaveCurrent: () => void;
+  onDeleteSelected: () => void;
+  busy: boolean;
+}) {
+  const builtin = templates.filter((t) => t.builtin);
+  const custom = templates.filter((t) => !t.builtin);
+  const selected = templates.find((t) => t.id === selectedId);
+  return (
+    <div className="p-3 rounded-xl bg-[#f7f9f8] border border-[#e2e8e4]">
+      <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+        Use a ready-made template
+      </label>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <select
+          value={selectedId}
+          onChange={(e) => onSelect(e.target.value)}
+          className="h-10 w-full min-w-0 flex-1 rounded-xl border bg-white px-3 text-[13px] outline-none"
+          style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+        >
+          <option value="">— Select a template —</option>
+          <optgroup label="Built-in">
+            {builtin.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </optgroup>
+          {custom.length > 0 && (
+            <optgroup label="My templates">
+              {custom.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <GhostButton onClick={onSaveCurrent}>{busy ? "Saving…" : "Save current as template"}</GhostButton>
+        {selected && !selected.builtin && (
+          <button
+            type="button"
+            onClick={onDeleteSelected}
+            className="h-9 px-3 rounded-xl text-[12.5px] font-medium text-[#c0392b] hover:bg-red-50"
+          >
+            Delete template
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Announcements() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -98,6 +308,17 @@ export default function Announcements() {
   // Data fetching
   const { data: rawPosts, setData: setPosts, loading, error, reload } =
     useResource<Announcement[]>("/announcements", []);
+
+  // Custom templates + automated schedules
+  const { data: rawTemplates, setData: setCustomTemplates, reload: reloadTemplates } =
+    useResource<AnnouncementTemplate[]>("/announcement-templates", []);
+  const {
+    data: rawSchedules,
+    setData: setSchedules,
+    loading: schedulesLoading,
+    error: schedulesError,
+    reload: reloadSchedules,
+  } = useResource<AnnouncementSchedule[]>("/announcement-schedules", []);
 
   // Normalization: Ensure all items conform to standard structure
   const posts: Announcement[] = useMemo(() => {
@@ -112,6 +333,32 @@ export default function Announcements() {
       initials: p.initials || (p.title ? p.title.slice(0, 2).toUpperCase() : "AN"),
     }));
   }, [rawPosts]);
+
+  const templates: AnnouncementTemplate[] = useMemo(() => {
+    const custom = (rawTemplates || []).map((t) => ({
+      ...t,
+      id: String(t.id),
+      builtin: false,
+      category: t.category || "General",
+      audience: t.audience || "Everyone",
+    }));
+    return [...builtinTemplates, ...custom];
+  }, [rawTemplates]);
+
+  const schedules: AnnouncementSchedule[] = useMemo(() => {
+    return (rawSchedules || []).map((s) => ({
+      ...s,
+      id: String(s.id),
+      category: s.category || "General",
+      audience: s.audience || "Everyone",
+      isPinned: Boolean(s.isPinned),
+      frequency: s.frequency || "once",
+      time: s.time || "08:00",
+      daysOfWeek: Array.isArray(s.daysOfWeek) ? s.daysOfWeek : [],
+      dayOfMonth: s.dayOfMonth || 1,
+      active: s.active !== false,
+    }));
+  }, [rawSchedules]);
 
   // Filters & search state
   const [tab, setTab] = useState("All");
@@ -135,8 +382,33 @@ export default function Announcements() {
   const [formStatus, setFormStatus] = useState<"sent" | "draft" | "scheduled" | "archived">("sent");
   const [formPinned, setFormPinned] = useState(false);
   const [formExpiresAt, setFormExpiresAt] = useState("");
+  const [formStartsAt, setFormStartsAt] = useState("");
+  const [formTemplateId, setFormTemplateId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [templateSaving, setTemplateSaving] = useState(false);
+
+  // Automated (recurring) schedule modal state
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [scheduleDeleteOpen, setScheduleDeleteOpen] = useState(false);
+  const [activeSchedule, setActiveSchedule] = useState<AnnouncementSchedule | null>(null);
+  const [sfMode, setSfMode] = useState<"create" | "edit">("create");
+  const [sfId, setSfId] = useState<string | null>(null);
+  const [sfTitle, setSfTitle] = useState("");
+  const [sfBody, setSfBody] = useState("");
+  const [sfCategory, setSfCategory] = useState("AR / DTR");
+  const [sfAudience, setSfAudience] = useState("Everyone");
+  const [sfPinned, setSfPinned] = useState(false);
+  const [sfFrequency, setSfFrequency] = useState<ScheduleFrequency>("weekly");
+  const [sfTime, setSfTime] = useState("08:00");
+  const [sfDays, setSfDays] = useState<number[]>([1]);
+  const [sfDayOfMonth, setSfDayOfMonth] = useState(1);
+  const [sfStartDate, setSfStartDate] = useState("");
+  const [sfEndDate, setSfEndDate] = useState("");
+  const [sfActive, setSfActive] = useState(true);
+  const [sfTemplateId, setSfTemplateId] = useState("");
+  const [sfError, setSfError] = useState<string | null>(null);
+  const [sfSaving, setSfSaving] = useState(false);
 
   // Status message for feedback
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -190,6 +462,8 @@ export default function Announcements() {
     setFormStatus("sent");
     setFormPinned(false);
     setFormExpiresAt("");
+    setFormStartsAt("");
+    setFormTemplateId("");
     setFormError(null);
     setEditModalOpen(true);
   };
@@ -204,8 +478,75 @@ export default function Announcements() {
     setFormStatus((item.status as "sent" | "draft" | "scheduled" | "archived") || "sent");
     setFormPinned(item.pinned);
     setFormExpiresAt(item.expiresAt ? item.expiresAt.slice(0, 16) : "");
+    setFormStartsAt(item.status === "scheduled" ? toLocalInput(item.publishedAt) : "");
+    setFormTemplateId("");
     setFormError(null);
     setEditModalOpen(true);
+  };
+
+  // ---- Templates ----
+  const applyTemplateToForm = (id: string) => {
+    setFormTemplateId(id);
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    setFormTitle(t.title);
+    setFormBody(t.body);
+    setFormCategory(t.category);
+    setFormAudience(t.audience);
+    setFormPinned(Boolean(t.isPinned));
+  };
+
+  const applyTemplateToSchedule = (id: string) => {
+    setSfTemplateId(id);
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    setSfTitle(t.title);
+    setSfBody(t.body);
+    setSfCategory(t.category);
+    setSfAudience(t.audience);
+    setSfPinned(Boolean(t.isPinned));
+  };
+
+  const saveTemplate = async (
+    source: { title: string; body: string; category: string; audience: string; isPinned: boolean },
+    onError: (msg: string) => void
+  ) => {
+    if (!source.title.trim() || !source.body.trim()) {
+      onError("Title and message body are required to save a template.");
+      return;
+    }
+    setTemplateSaving(true);
+    try {
+      const created = await saveResource<AnnouncementTemplate>(
+        "/announcement-templates",
+        {
+          name: source.title.trim(),
+          title: source.title.trim(),
+          body: source.body.trim(),
+          category: source.category,
+          audience: source.audience,
+          isPinned: source.isPinned,
+        },
+        "POST"
+      );
+      setCustomTemplates([created, ...(rawTemplates || [])]);
+      setActionNotice("Template saved.");
+      reloadTemplates();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Failed to save template.");
+    } finally {
+      setTemplateSaving(false);
+    }
+  };
+
+  const deleteTemplate = async (id: string) => {
+    try {
+      await saveResource(`/announcement-templates/${id}`, undefined, "DELETE");
+      setCustomTemplates((rawTemplates || []).filter((t) => String(t.id) !== id));
+      setActionNotice("Template deleted.");
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : "Failed to delete template.");
+    }
   };
 
   const saveAnnouncement = async () => {
@@ -213,23 +554,37 @@ export default function Announcements() {
       setFormError("Title and message body are required.");
       return;
     }
+    if (formStatus === "scheduled" && !formStartsAt) {
+      setFormError("Please set a start date/time for a scheduled announcement.");
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
+      const startsAtDate = formStartsAt ? new Date(formStartsAt) : null;
+      const isFuture = Boolean(startsAtDate && startsAtDate.getTime() > Date.now());
+      // A "sent" announcement with a future start date becomes "scheduled" until it is released
+      const effectiveStatus = formStatus === "sent" && isFuture ? "scheduled" : formStatus;
+
       const payload = {
         title: formTitle.trim(),
         body: formBody.trim(),
         category: formCategory,
         audience: formAudience,
-        status: formStatus,
+        status: effectiveStatus,
         isPinned: formPinned,
         expiresAt: formExpiresAt ? new Date(formExpiresAt).toISOString() : null,
+        ...(startsAtDate ? { publishedAt: startsAtDate.toISOString() } : {}),
       };
 
       if (formMode === "create") {
         const created = await saveResource<Announcement>("/announcements", payload, "POST");
         setPosts([created, ...posts]);
-        setActionNotice("Notification/announcement created successfully.");
+        setActionNotice(
+          effectiveStatus === "scheduled"
+            ? "Announcement scheduled. It will be released on the chosen date and time."
+            : "Notification/announcement created successfully."
+        );
       } else if (formId) {
         const updated = await saveResource<Announcement>(`/announcements/${formId}`, payload, "PATCH");
         setPosts(posts.map((p) => (p.id === formId ? { ...p, ...updated } : p)));
@@ -270,6 +625,140 @@ export default function Announcements() {
       setActiveItem(null);
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : "Failed to delete announcement.");
+    }
+  };
+
+  // ---- Automated schedules ----
+  const openCreateSchedule = () => {
+    setSfMode("create");
+    setSfId(null);
+    setSfTitle("");
+    setSfBody("");
+    setSfCategory("AR / DTR");
+    setSfAudience("Everyone");
+    setSfPinned(false);
+    setSfFrequency("weekly");
+    setSfTime("08:00");
+    setSfDays([1]);
+    setSfDayOfMonth(1);
+    setSfStartDate(toDateInput(new Date()));
+    setSfEndDate("");
+    setSfActive(true);
+    setSfTemplateId("");
+    setSfError(null);
+    setScheduleModalOpen(true);
+  };
+
+  const openEditSchedule = (s: AnnouncementSchedule) => {
+    setSfMode("edit");
+    setSfId(s.id);
+    setSfTitle(s.title);
+    setSfBody(s.body);
+    setSfCategory(s.category);
+    setSfAudience(s.audience);
+    setSfPinned(s.isPinned);
+    setSfFrequency(s.frequency);
+    setSfTime(s.time);
+    setSfDays(s.daysOfWeek.length ? s.daysOfWeek : [1]);
+    setSfDayOfMonth(s.dayOfMonth);
+    setSfStartDate(s.startDate ? s.startDate.slice(0, 10) : "");
+    setSfEndDate(s.endDate ? s.endDate.slice(0, 10) : "");
+    setSfActive(s.active);
+    setSfTemplateId("");
+    setSfError(null);
+    setScheduleModalOpen(true);
+  };
+
+  const toggleScheduleDay = (d: number) => {
+    setSfDays(sfDays.includes(d) ? sfDays.filter((x) => x !== d) : [...sfDays, d].sort());
+  };
+
+  const saveSchedule = async () => {
+    if (!sfTitle.trim() || !sfBody.trim()) {
+      setSfError("Title and message body are required.");
+      return;
+    }
+    if (!sfTime) {
+      setSfError("Please set the time of day.");
+      return;
+    }
+    if (!sfStartDate) {
+      setSfError(sfFrequency === "once" ? "Please choose the date." : "Please choose a start date.");
+      return;
+    }
+    if (sfFrequency === "weekly" && sfDays.length === 0) {
+      setSfError("Select at least one day of the week.");
+      return;
+    }
+    if (sfFrequency === "monthly" && (sfDayOfMonth < 1 || sfDayOfMonth > 31)) {
+      setSfError("Day of month must be between 1 and 31.");
+      return;
+    }
+    if (sfEndDate && sfEndDate < sfStartDate) {
+      setSfError("End date cannot be before the start date.");
+      return;
+    }
+    setSfSaving(true);
+    setSfError(null);
+    try {
+      const payload = {
+        title: sfTitle.trim(),
+        body: sfBody.trim(),
+        category: sfCategory,
+        audience: sfAudience,
+        isPinned: sfPinned,
+        frequency: sfFrequency,
+        time: sfTime,
+        daysOfWeek: sfFrequency === "weekly" ? sfDays : [],
+        dayOfMonth: sfFrequency === "monthly" ? sfDayOfMonth : null,
+        startDate: sfStartDate,
+        endDate: sfFrequency === "once" ? null : sfEndDate || null,
+        active: sfActive,
+      };
+      if (sfMode === "create") {
+        const created = await saveResource<AnnouncementSchedule>("/announcement-schedules", payload, "POST");
+        setSchedules([created, ...(rawSchedules || [])]);
+        setActionNotice("Automated announcement created.");
+      } else if (sfId) {
+        const updated = await saveResource<AnnouncementSchedule>(
+          `/announcement-schedules/${sfId}`,
+          payload,
+          "PATCH"
+        );
+        setSchedules((rawSchedules || []).map((s) => (String(s.id) === sfId ? { ...s, ...updated } : s)));
+        setActionNotice("Automated announcement updated.");
+      }
+      setScheduleModalOpen(false);
+      reloadSchedules();
+    } catch (err) {
+      setSfError(err instanceof Error ? err.message : "Failed to save automated announcement.");
+    } finally {
+      setSfSaving(false);
+    }
+  };
+
+  const toggleScheduleActive = async (s: AnnouncementSchedule) => {
+    const next = !s.active;
+    setSchedules((rawSchedules || []).map((x) => (String(x.id) === s.id ? { ...x, active: next } : x)));
+    try {
+      await saveResource(`/announcement-schedules/${s.id}`, { active: next }, "PATCH");
+      setActionNotice(`Automated announcement ${next ? "activated" : "paused"}.`);
+    } catch {
+      setSchedules((rawSchedules || []).map((x) => (String(x.id) === s.id ? { ...x, active: !next } : x)));
+      setActionNotice("Failed to update automated announcement.");
+    }
+  };
+
+  const confirmDeleteSchedule = async () => {
+    if (!activeSchedule) return;
+    try {
+      await saveResource(`/announcement-schedules/${activeSchedule.id}`, undefined, "DELETE");
+      setSchedules((rawSchedules || []).filter((s) => String(s.id) !== activeSchedule.id));
+      setActionNotice("Automated announcement deleted.");
+      setScheduleDeleteOpen(false);
+      setActiveSchedule(null);
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : "Failed to delete automated announcement.");
     }
   };
 
@@ -691,6 +1180,126 @@ export default function Announcements() {
         </div>
       </div>
 
+      {/* AUTOMATED ANNOUNCEMENTS TABLE */}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <p className="text-[14px] font-semibold" style={{ color: "#111c14" }}>
+              Automated Announcements
+            </p>
+            <p className="text-[12px]" style={{ color: "#8fa394" }}>
+              Announcements that are posted automatically on a set day, date, and time.
+            </p>
+          </div>
+          <PrimaryButton onClick={openCreateSchedule}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            New Automated
+          </PrimaryButton>
+        </div>
+
+        {schedulesLoading && (
+          <p className="text-[13px] py-6 text-center" style={{ color: "#8fa394" }}>
+            Loading automated announcements…
+          </p>
+        )}
+        {schedulesError && (
+          <p role="alert" className="text-[13px] py-3 text-red-700 font-medium">
+            {schedulesError}
+          </p>
+        )}
+        {!schedulesLoading && !schedulesError && schedules.length === 0 && (
+          <p className="text-[13px] py-6 text-center" style={{ color: "#8fa394" }}>
+            No automated announcements yet.
+          </p>
+        )}
+
+        {schedules.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-[12.5px]">
+              <thead>
+                <tr className="border-b border-[#eef1ef]" style={{ color: "#8fa394" }}>
+                  <th className="py-2 pr-3 font-medium">Announcement</th>
+                  <th className="py-2 pr-3 font-medium">Audience</th>
+                  <th className="py-2 pr-3 font-medium">Schedule</th>
+                  <th className="py-2 pr-3 font-medium">Next run</th>
+                  <th className="py-2 pr-3 font-medium">Active</th>
+                  <th className="py-2 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {schedules.map((s) => {
+                  const next = computeNextRun(s);
+                  return (
+                    <tr key={s.id} className="border-b border-[#f4f6f5] align-middle">
+                      <td className="py-2.5 pr-3 max-w-[260px]">
+                        <p className="font-semibold truncate" style={{ color: "#111c14" }}>{s.title}</p>
+                        <div className="mt-1">
+                          <Badge tone={toneForCategory(s.category)}>{s.category}</Badge>
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className="text-[12px] font-medium px-2 py-0.5 rounded-full"
+                          style={{
+                            color: audienceColor[s.audience] || "#3a7d4e",
+                            background: (audienceColor[s.audience] || "#3a7d4e") + "14",
+                          }}
+                        >
+                          {s.audience}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3" style={{ color: "#3d4a41" }}>{describeSchedule(s)}</td>
+                      <td className="py-2.5 pr-3" style={{ color: "#5a6b5e" }}>
+                        {!s.active
+                          ? "Paused"
+                          : next
+                          ? next.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+                          : "Finished"}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <Toggle on={s.active} onChange={() => toggleScheduleActive(s)} />
+                      </td>
+                      <td className="py-2.5">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditSchedule(s)}
+                            title="Edit automated announcement"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border text-[#5a6b5e] transition-colors hover:bg-[#f4f6f5] hover:text-[#111c14]"
+                            style={{ borderColor: "#e2e8e4" }}
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
+                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSchedule(s);
+                              setScheduleDeleteOpen(true);
+                            }}
+                            title="Delete automated announcement"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border text-[#c0392b] transition-colors hover:bg-red-50"
+                            style={{ borderColor: "#e2e8e4" }}
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-3.5 h-3.5">
+                              <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            </svg>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
       {/* CREATE / EDIT MODAL */}
       <Modal
         isOpen={editModalOpen}
@@ -723,6 +1332,23 @@ export default function Announcements() {
               {formError}
             </div>
           )}
+
+          <TemplatePicker
+            templates={templates}
+            selectedId={formTemplateId}
+            onSelect={applyTemplateToForm}
+            busy={templateSaving}
+            onSaveCurrent={() =>
+              saveTemplate(
+                { title: formTitle, body: formBody, category: formCategory, audience: formAudience, isPinned: formPinned },
+                setFormError
+              )
+            }
+            onDeleteSelected={() => {
+              deleteTemplate(formTemplateId);
+              setFormTemplateId("");
+            }}
+          />
 
           <div>
             <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
@@ -843,6 +1469,22 @@ export default function Announcements() {
             </div>
           </div>
 
+          <div>
+            <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+              Start Date &amp; Time (Optional)
+            </label>
+            <input
+              type="datetime-local"
+              value={formStartsAt}
+              onChange={(e) => setFormStartsAt(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl border bg-white text-[13px] outline-none"
+              style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+            />
+            <p className="text-[11.5px] mt-1" style={{ color: "#8fa394" }}>
+              Leave empty to publish right away. If set to a future time, the announcement is saved as Scheduled and released automatically then.
+            </p>
+          </div>
+
           <div className="flex items-center justify-between p-3 rounded-xl bg-[#f7f9f8] border border-[#e2e8e4]">
             <div>
               <p className="text-[13px] font-semibold" style={{ color: "#111c14" }}>
@@ -855,6 +1497,304 @@ export default function Announcements() {
             <Toggle on={formPinned} onChange={setFormPinned} />
           </div>
         </div>
+      </Modal>
+
+      {/* AUTOMATED ANNOUNCEMENT MODAL */}
+      <Modal
+        isOpen={scheduleModalOpen}
+        onClose={() => setScheduleModalOpen(false)}
+        title={sfMode === "create" ? "New Automated Announcement" : "Edit Automated Announcement"}
+        size="lg"
+        align="left"
+        fullScreenMobile
+        actions={
+          <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
+            <GhostButton onClick={() => setScheduleModalOpen(false)}>Cancel</GhostButton>
+            <PrimaryButton onClick={saveSchedule}>
+              {sfSaving ? (
+                <span>Saving…</span>
+              ) : (
+                <>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+                    <path d="M5 13l4 4L19 7" />
+                  </svg>
+                  {sfMode === "create" ? "Create Automation" : "Save Changes"}
+                </>
+              )}
+            </PrimaryButton>
+          </div>
+        }
+      >
+        <div className="space-y-4 pt-2">
+          {sfError && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[12.5px]">
+              {sfError}
+            </div>
+          )}
+
+          <TemplatePicker
+            templates={templates}
+            selectedId={sfTemplateId}
+            onSelect={applyTemplateToSchedule}
+            busy={templateSaving}
+            onSaveCurrent={() =>
+              saveTemplate(
+                { title: sfTitle, body: sfBody, category: sfCategory, audience: sfAudience, isPinned: sfPinned },
+                setSfError
+              )
+            }
+            onDeleteSelected={() => {
+              deleteTemplate(sfTemplateId);
+              setSfTemplateId("");
+            }}
+          />
+
+          <div>
+            <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+              Announcement Title *
+            </label>
+            <input
+              value={sfTitle}
+              onChange={(e) => setSfTitle(e.target.value)}
+              placeholder="e.g. Weekly DTR verification reminder"
+              className="w-full h-10 px-3.5 rounded-xl border bg-white text-[13.5px] outline-none focus:border-[#3a7d4e]"
+              style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+            />
+          </div>
+
+          <div>
+            <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+              Announcement Message Body *
+            </label>
+            <textarea
+              value={sfBody}
+              onChange={(e) => setSfBody(e.target.value)}
+              rows={4}
+              placeholder="Write the message that will be posted automatically…"
+              className="w-full px-3.5 py-2.5 rounded-xl border bg-white text-[13.5px] leading-relaxed outline-none resize-none focus:border-[#3a7d4e]"
+              style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+            />
+          </div>
+
+          <div>
+            <label className="text-[12.5px] font-medium block mb-1.5" style={{ color: "#3d4a41" }}>
+              Category
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {categoryOptions.map((c) => {
+                const on = sfCategory === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setSfCategory(c.key)}
+                    className="rounded-xl border px-3 py-2 text-left transition-all"
+                    style={{ borderColor: on ? c.color : "#e2e8e4", background: on ? c.color + "12" : "#fff" }}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full" style={{ background: c.color }} />
+                      <span className="text-[12.5px] font-semibold" style={{ color: on ? c.color : "#111c14" }}>
+                        {c.key}
+                      </span>
+                    </span>
+                    <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: "#8fa394" }}>
+                      {c.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[12.5px] font-medium block mb-1.5" style={{ color: "#3d4a41" }}>
+              Target Audience
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {audienceOptions.map((a) => {
+                const on = sfAudience === a;
+                const col = audienceColor[a] || BRAND;
+                return (
+                  <button
+                    key={a}
+                    type="button"
+                    onClick={() => setSfAudience(a)}
+                    className="flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12.5px] font-medium transition-all"
+                    style={{
+                      borderColor: on ? col : "#e2e8e4",
+                      background: on ? col + "14" : "#fff",
+                      color: on ? col : "#5a6b5e",
+                    }}
+                  >
+                    <span className="w-2 h-2 rounded-full" style={{ background: col }} />
+                    {a}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+                Repeat
+              </label>
+              <select
+                value={sfFrequency}
+                onChange={(e) => setSfFrequency(e.target.value as ScheduleFrequency)}
+                className="w-full h-10 px-3 rounded-xl border bg-white text-[13px] outline-none"
+                style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+              >
+                {(Object.keys(frequencyLabels) as ScheduleFrequency[]).map((f) => (
+                  <option key={f} value={f}>{frequencyLabels[f]}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+                Time of day
+              </label>
+              <input
+                type="time"
+                value={sfTime}
+                onChange={(e) => setSfTime(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border bg-white text-[13px] outline-none"
+                style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+              />
+            </div>
+          </div>
+
+          {sfFrequency === "weekly" && (
+            <div>
+              <label className="text-[12.5px] font-medium block mb-1.5" style={{ color: "#3d4a41" }}>
+                Days of the week
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {weekdayLabels.map((label, d) => {
+                  const on = sfDays.includes(d);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => toggleScheduleDay(d)}
+                      className="h-8 px-3 rounded-full border text-[12.5px] font-medium transition-all"
+                      style={{
+                        borderColor: on ? BRAND : "#e2e8e4",
+                        background: on ? BRAND + "14" : "#fff",
+                        color: on ? BRAND : "#5a6b5e",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {sfFrequency === "monthly" && (
+            <div>
+              <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+                Day of the month (1–31)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={sfDayOfMonth}
+                onChange={(e) => setSfDayOfMonth(Number(e.target.value))}
+                className="w-full h-10 px-3 rounded-xl border bg-white text-[13px] outline-none sm:w-40"
+                style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+                {sfFrequency === "once" ? "Date *" : "Start date *"}
+              </label>
+              <input
+                type="date"
+                value={sfStartDate}
+                onChange={(e) => setSfStartDate(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border bg-white text-[13px] outline-none"
+                style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+              />
+            </div>
+            {sfFrequency !== "once" && (
+              <div>
+                <label className="text-[12.5px] font-medium block mb-1" style={{ color: "#3d4a41" }}>
+                  End date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={sfEndDate}
+                  onChange={(e) => setSfEndDate(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border bg-white text-[13px] outline-none"
+                  style={{ borderColor: "#e2e8e4", color: "#111c14" }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between p-3 rounded-xl bg-[#f7f9f8] border border-[#e2e8e4]">
+            <div>
+              <p className="text-[13px] font-semibold" style={{ color: "#111c14" }}>
+                Pin to top of feed
+              </p>
+              <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
+                Each automatically posted announcement will be pinned.
+              </p>
+            </div>
+            <Toggle on={sfPinned} onChange={setSfPinned} />
+          </div>
+
+          <div className="flex items-center justify-between p-3 rounded-xl bg-[#f7f9f8] border border-[#e2e8e4]">
+            <div>
+              <p className="text-[13px] font-semibold" style={{ color: "#111c14" }}>
+                Active
+              </p>
+              <p className="text-[11.5px]" style={{ color: "#8fa394" }}>
+                Turn off to pause this automation without deleting it.
+              </p>
+            </div>
+            <Toggle on={sfActive} onChange={setSfActive} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* DELETE AUTOMATED ANNOUNCEMENT MODAL */}
+      <Modal
+        isOpen={scheduleDeleteOpen && Boolean(activeSchedule)}
+        onClose={() => setScheduleDeleteOpen(false)}
+        title="Delete Automated Announcement?"
+        size="sm"
+        align="center"
+        icon={
+          <div className="w-12 h-12 rounded-full mx-auto flex items-center justify-center bg-red-100 text-[#c0392b]">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-6 h-6">
+              <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </div>
+        }
+        actions={
+          <div className="flex items-center justify-center gap-2 w-full">
+            <GhostButton onClick={() => setScheduleDeleteOpen(false)}>Cancel</GhostButton>
+            <button
+              onClick={confirmDeleteSchedule}
+              className="flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white bg-[#c0392b] hover:bg-[#a5281c] transition-colors"
+            >
+              Delete Automation
+            </button>
+          </div>
+        }
+      >
+        <p className="text-[13px]" style={{ color: "#5a6b5e" }}>
+          Are you sure you want to delete{" "}
+          <strong className="text-[#111c14]">"{activeSchedule?.title}"</strong>?
+          It will stop posting automatically. Announcements it already posted are not removed.
+        </p>
       </Modal>
 
       {/* DETAIL VIEW MODAL */}
