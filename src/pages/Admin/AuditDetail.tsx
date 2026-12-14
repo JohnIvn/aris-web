@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useAuth } from "@/app/authContext";
+import { saveResource } from "@/services/dataSource";
 import { ArrowLeft } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useResource } from "@/hooks/useResource";
@@ -8,6 +10,7 @@ import {
   Card,
   CardHeader,
   GhostButton,
+  Modal,
   PageTitle,
   SubmissionDetail,
   statusTone,
@@ -22,6 +25,11 @@ type LocationState = {
 export default function AuditDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin" || user?.role === "administrator";
+  const [deleting, setDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const location = useLocation();
   const state = (location.state as LocationState | null) ?? null;
 
@@ -32,7 +40,7 @@ export default function AuditDetail() {
   );
 
   const resolved = useMemo(() => {
-    if (state?.log) {
+    if (loading && state?.log?.id === id && state?.log) {
       return { log: state.log, idx: state.idx ?? 0 };
     }
     const list: AuditLog[] = Array.isArray(rawData)
@@ -46,7 +54,7 @@ export default function AuditDetail() {
     );
     if (foundIdx === -1) return null;
     return { log: list[foundIdx], idx: foundIdx };
-  }, [state, rawData, id]);
+  }, [state, rawData, id, loading]);
 
   if (!resolved && loading) {
     return (
@@ -89,6 +97,19 @@ export default function AuditDetail() {
   const { log, idx } = resolved;
   const tone = statusTone[log.result] || "gray";
 
+  async function deleteSubmission() {
+    if (!log.id || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await saveResource(`/audit/${encodeURIComponent(log.id)}`, undefined, "DELETE");
+      navigate("/audit", { replace: true });
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : "Unable to delete the submission.");
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="space-y-4 pb-6">
       <PageTitle
@@ -99,6 +120,14 @@ export default function AuditDetail() {
             <Badge tone={tone} dot>
               {log.result}
             </Badge>
+            {isAdmin && log.id && (
+              <GhostButton disabled={loading} onClick={() => {
+                setDeleteError("");
+                setShowDeleteConfirm(true);
+              }}>
+                Delete submission
+              </GhostButton>
+            )}
             <GhostButton onClick={() => navigate("/audit")}>
               <ArrowLeft size={15} /> Back to Audit Logs
             </GhostButton>
@@ -106,6 +135,29 @@ export default function AuditDetail() {
         }
       />
 
+      <Modal
+        isOpen={showDeleteConfirm}
+        title={`Delete ${log.type} submission?`}
+        portalToBody
+        closeOnBackdropClick={!deleting}
+        onClose={() => setShowDeleteConfirm(false)}
+        actions={
+          <>
+            <GhostButton disabled={deleting} onClick={() => setShowDeleteConfirm(false)}>Cancel</GhostButton>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={deleteSubmission}
+              className="h-11 shrink-0 rounded-xl bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 sm:h-9"
+            >
+              {deleting ? "Deleting…" : "Delete submission"}
+            </button>
+          </>
+        }
+      >
+        <p>This permanently deletes submission <strong>{log.record.reference}</strong>. {log.actor} must submit a new {log.type} for {log.record.period}.</p>
+        {deleteError && <p role="alert" className="mt-2 text-sm text-red-700">{deleteError}</p>}
+      </Modal>
       {log.type === "AR" ? (
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
           {/* Left: Submission Detail */}
