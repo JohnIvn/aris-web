@@ -42,6 +42,28 @@ type ProvisionerStatus = {
 };
 
 const LS_PROVISIONER_KEY = "aris:provisioner:running";
+const LS_PENDING_ENROLLMENT_CLEANUP_KEY = "aris:authenticator:pending-enrollment-cleanup";
+
+function readPendingEnrollmentCleanupTag(): string | null {
+  try {
+    return localStorage.getItem(LS_PENDING_ENROLLMENT_CLEANUP_KEY);
+  } catch (error) {
+    console.warn("[Authenticator] Could not restore enrollment cleanup state:", error);
+    return null;
+  }
+}
+
+function storePendingEnrollmentCleanupTag(tag: string | null): void {
+  try {
+    if (tag) {
+      localStorage.setItem(LS_PENDING_ENROLLMENT_CLEANUP_KEY, tag);
+    } else {
+      localStorage.removeItem(LS_PENDING_ENROLLMENT_CLEANUP_KEY);
+    }
+  } catch (error) {
+    console.warn("[Authenticator] Could not persist enrollment cleanup state:", error);
+  }
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -111,12 +133,21 @@ export default function Authenticator() {
   const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false);
   const [clearConfirmationText, setClearConfirmationText] = useState("");
   const [clearingTemplates, setClearingTemplates] = useState(false);
-  const [pendingEnrollmentCleanupTag, setPendingEnrollmentCleanupTag] = useState<string | null>(null);
+  const [pendingEnrollmentCleanupTag, setPendingEnrollmentCleanupTag] = useState<string | null>(
+    readPendingEnrollmentCleanupTag,
+  );
   const [retryingEnrollmentCleanup, setRetryingEnrollmentCleanup] = useState(false);
   const [clearTemplatesMessage, setClearTemplatesMessage] = useState<{
     type: "success" | "error";
     text: string;
-  } | null>(null);
+  } | null>(() =>
+    pendingEnrollmentCleanupTag
+      ? {
+          type: "error",
+          text: "Templates were already erased from the device, but enrollment cleanup is still pending. Retry to finish cleanup.",
+        }
+      : null,
+  );
 
   useEffect(() => {
     setTokenInput(enrollmentToken);
@@ -234,11 +265,13 @@ export default function Authenticator() {
       await clearTemplates();
       deviceTemplatesCleared = true;
       setPendingEnrollmentCleanupTag(authenticatorTag);
+      storePendingEnrollmentCleanupTag(authenticatorTag);
       const cleanup = await saveResource<{ cleared: number }>(
         "/biometrics/clear",
         { authenticator_tag: authenticatorTag },
       );
       setPendingEnrollmentCleanupTag(null);
+      storePendingEnrollmentCleanupTag(null);
       setClearTemplatesMessage({
         type: "success",
         text: `All templates were cleared. ${cleanup.cleared} user enrollment(s) were unlinked; user accounts and attendance history were preserved.`,
@@ -275,6 +308,7 @@ export default function Authenticator() {
         { authenticator_tag: pendingEnrollmentCleanupTag },
       );
       setPendingEnrollmentCleanupTag(null);
+      storePendingEnrollmentCleanupTag(null);
       setClearTemplatesMessage({
         type: "success",
         text: `${cleanup.cleared} user enrollment(s) were unlinked; user accounts and attendance history were preserved.`,
