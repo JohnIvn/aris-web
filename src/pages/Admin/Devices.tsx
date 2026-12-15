@@ -14,7 +14,8 @@ import { apiClient } from "@/services/apiClient";
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 type ApiResponse<T> = {
-  success?: boolean;
+  ok?: boolean;
+  error?: string;
   message?: string;
   data: T;
 };
@@ -95,11 +96,10 @@ export default function Devices() {
         apiClient.get<ApiResponse<UnassignedBiometric[]>>(
           "/biometrics/unassigned",
         ),
-        apiClient.get<ApiResponse<AssignableUsers>>("/admin", {
-          params: { for: "biometrics" },
-        }),
+        apiClient.get<ApiResponse<AssignableUsers>>("/admin/biometrics-candidates"),
       ]);
-      setUnassigned(unassignedRes.data.data ?? []);
+      if (unassignedRes.data.ok === false || usersRes.data.ok === false) throw new Error("Unable to load biometric assignments.");
+      setUnassigned((unassignedRes.data.data ?? []).map(row => ({ ...row, biometrics_emp_id: String(row.biometrics_emp_id) })));
       setUsers(usersRes.data.data ?? { professors: [], staffs: [] });
       setError(null);
       setLastRefreshed(new Date());
@@ -142,8 +142,8 @@ export default function Devices() {
           user_id: selectedUserId,
         },
       );
-      if (res.data.success === false) {
-        setError(res.data.message ?? "Could not assign biometrics ID.");
+      if (res.data.ok === false) {
+        setError(res.data.error ?? res.data.message ?? "Could not assign biometrics ID.");
         return;
       }
       setSelectedEmpId("");

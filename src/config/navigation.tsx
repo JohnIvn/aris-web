@@ -107,6 +107,11 @@ export const managementNav: NavItem[] = [
     ),
   },
   {
+    path: "/roles",
+    label: "Staff roles",
+    icon: icon(<path d="M4 5h16v14H4z M8 10h8 M8 14h5" />),
+  },
+  {
     path: "/approvals/workflow",
     label: "Approval Flow",
     icon: icon(

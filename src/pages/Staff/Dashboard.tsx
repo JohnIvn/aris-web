@@ -1,3 +1,7 @@
+import Curriculum from "../Admin/Curriculum";
+import Devices from "../Admin/Devices";
+import PayrollSettings from "../Admin/PayrollSettings";
+import DatabaseHealth from "./DatabaseHealth";
 import { useEffect, useState, useMemo, useRef, useLayoutEffect, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -76,7 +80,7 @@ const staffMainNav: StaffNavItem[] = [
   },
 ];
 
-const staffManagementNav: StaffNavItem[] = [
+const baseManagementNav: StaffNavItem[] = [
   {
     path: "/notifications",
     label: "Announcements",
@@ -253,7 +257,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
 
-  const { data: profile, reload: reloadProfile } = useResource<Profile>("/users/me/profile", {});
+  const { data: profile, loading: profileLoading, reload: reloadProfile } = useResource<Profile>("/users/me/profile", {});
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
@@ -265,6 +269,8 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     return () => window.removeEventListener("aris-user-updated", handler);
   }, [reloadProfile]);
 
+  const { data: permissions, loading: rolesLoading } = useResource<string[]>("/staff/permissions/me", []);
+  const canManageCurriculum = permissions.includes("manage_curriculum");
   const rawAvatarUrl = profile?.avatar_url || user.avatar_url;
   const avatarSrc = rawAvatarUrl
     ? rawAvatarUrl.startsWith("http")
@@ -280,14 +286,21 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const displayName =
     [profile.firstname, profile.lastname].filter(Boolean).join(" ") || user.name;
 
-  const staffRole = normalizeStaffRole(profile?.position || user?.position);
-  const isAccounting = staffRole === "Accounting";
+  const isAccounting = permissions.includes("view_payroll_records");
 
   const managementNav = useMemo(() => {
-    return isAccounting
-      ? staffManagementNav
-      : staffManagementNav.filter((item) => item.path !== "/payroll");
-  }, [isAccounting]);
+    const items = baseManagementNav.filter(item => isAccounting || item.path !== "/payroll");
+    const delegated = [
+      ["manage_curriculum", "/curriculum", "Curriculum"],
+      ["link_biometric_ids", "/devices", "Link biometric IDs"],
+      ["configure_payroll_rates", "/payroll/settings", "Payroll rates"],
+      ["view_database_health", "/database/health", "Database health"],
+    ];
+    for (const [permission, path, label] of delegated) {
+      if (permissions.includes(permission)) items.push({ path, label, icon: <path d="M4 5h16v14H4z M8 10h8 M8 14h5" /> });
+    }
+    return items;
+  }, [isAccounting, permissions]);
 
   const staffNavigation = useMemo(() => {
     return [
@@ -299,6 +312,7 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   }, [managementNav]);
 
   const allowedPath =
+    (rolesLoading || profileLoading) ||
     staffNavigation.some((item) => item.path === location.pathname) ||
     location.pathname === "/settings" ||
     location.pathname === "/settings/user" ||
@@ -662,6 +676,10 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           {(location.pathname === "/notifications" ||
             location.pathname === "/announcements") && <StaffNotifications />}
           {location.pathname === "/approvals" && <StaffApprovals />}
+          {location.pathname === "/devices" && permissions.includes("link_biometric_ids") && <Devices />}
+          {location.pathname === "/payroll/settings" && permissions.includes("configure_payroll_rates") && <PayrollSettings />}
+          {location.pathname === "/database/health" && permissions.includes("view_database_health") && <DatabaseHealth />}
+          {location.pathname === "/curriculum" && canManageCurriculum && <Curriculum />}
           {location.pathname === "/payroll" && isAccounting && <Payroll />}
           {(location.pathname === "/tickets" ||
             location.pathname === "/support") && <Tickets />}

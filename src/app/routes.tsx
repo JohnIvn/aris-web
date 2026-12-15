@@ -1,3 +1,5 @@
+import DatabaseHealth from "@/pages/Staff/DatabaseHealth";
+import StaffRoles from "@/pages/Admin/StaffRoles";
 import { createBrowserRouter, Navigate, useRouteError } from "react-router";
 import { useAuth } from "@/app/authContext";
 import Root from "@/layouts/AdminLayout";
@@ -152,6 +154,7 @@ export const router = createBrowserRouter([
       { index: true, Component: Dashboard },
       { path: "notifications", Component: Announcements },
       { path: "notifications/new", Component: Announcements },
+      { path: "roles", Component: StaffRoles },
       { path: "approvals", Component: ApprovalWorkflow },
       { path: "approvals/workflow", Component: ApprovalWorkflow },
       { path: "documents", Component: DocumentFormats },
@@ -186,6 +189,7 @@ export const router = createBrowserRouter([
       { path: "audit", Component: Audit },
       { path: "audit/:id", Component: AuditDetail },
       { path: "system-logs", Component: SystemLogs },
+      { path: "database/health", Component: DatabaseHealth },
       { path: "database", Component: Database },
       { path: "enroll", Component: Enroll },
       { path: "devices", Component: Devices },

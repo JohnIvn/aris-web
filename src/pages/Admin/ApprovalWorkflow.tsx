@@ -1,3 +1,4 @@
+import type { StaffRole } from "./StaffRoles";
 import { useState, useMemo } from "react";
 import { BRAND } from "@/config/navigation";
 import { useResource } from "@/hooks/useResource";
@@ -40,17 +41,6 @@ const PRESET_COLORS = [
   { name: "Slate", value: "#475569" },
 ];
 
-const SUGGESTED_ROLES = [
-  "Checker",
-  "Secretary",
-  "HR",
-  "Accounting",
-  "Dean",
-  "Department Chair",
-  "Registrar",
-  "Vice President for Academic Affairs",
-];
-
 export default function ApprovalWorkflow() {
   const [showDeleted, setShowDeleted] = useState(false);
   const { data: rawStages, setData: setStages, loading, reload } = useResource<ApprovalStage[]>(
@@ -79,7 +69,7 @@ export default function ApprovalWorkflow() {
     is_active: boolean;
   }>({
     label: "",
-    role_name: "Checker",
+    role_name: "",
     document_type: "AR",
     stage_order: 1,
     color: "#3a7d4e",
@@ -88,6 +78,11 @@ export default function ApprovalWorkflow() {
     is_active: true,
   });
 
+  const { data: roles } = useResource<StaffRole[]>("/staff/roles", []);
+  const eligibleRoles = roles.filter(role =>
+    (formData.document_type === "DTR" || role.permissions.includes("approve_ar")) &&
+    (formData.document_type === "AR" || role.permissions.includes("approve_dtr")),
+  );
   const docTypeFilter = activeTab === "Accomplishment Reports" ? "AR" : "DTR";
 
   // Filtered and sorted stages for active tab
@@ -110,7 +105,7 @@ export default function ApprovalWorkflow() {
 
     setFormData({
       label: "",
-      role_name: "Checker",
+      role_name: "",
       document_type: docTypeFilter,
       stage_order: nextOrder,
       color: PRESET_COLORS[currentStages.length % PRESET_COLORS.length].value,
@@ -148,6 +143,10 @@ export default function ApprovalWorkflow() {
       return;
     }
 
+    if (!eligibleRoles.some(role => role.name === formData.role_name)) {
+      setFlash({ message: "Select a role with approval permission for this document type.", type: "error" });
+      return;
+    }
     setSaving(true);
     setFlash(null);
 
@@ -874,27 +873,12 @@ export default function ApprovalWorkflow() {
             <label className="block text-[11.5px] font-semibold text-[#111c14] mb-1">
               Required Staff Position / Role *
             </label>
-            <input
-              type="text"
-              value={formData.role_name}
-              onChange={(e) => setFormData((prev) => ({ ...prev, role_name: e.target.value }))}
-              placeholder="e.g. Checker, Secretary, HR, Accounting, Dean"
-              className="w-full h-9 px-3 rounded-xl border text-[13px] outline-none focus:border-[#3a7d4e]"
-              style={{ borderColor: "#e2e8e4" }}
-            />
-            <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-              <span className="text-[10.5px] text-[#8fa394]">Quick picks:</span>
-              {SUGGESTED_ROLES.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setFormData((prev) => ({ ...prev, role_name: r, label: prev.label || r }))}
-                  className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#f2f4f3] text-[#405347] hover:bg-[#e2e8e4] transition-colors cursor-pointer"
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
+            <select aria-label="Required staff role" value={formData.role_name}
+              className="w-full h-9 px-3 rounded-xl border text-sm"
+              onChange={e => setFormData(prev => ({ ...prev, role_name: e.target.value }))}>
+              <option value="">Select an eligible role</option>
+              {eligibleRoles.map(role => <option key={role.id} value={role.name}>{role.name}</option>)}
+            </select>
           </div>
 
           {/* Description */}

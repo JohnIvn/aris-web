@@ -84,19 +84,8 @@ export function matchesUserPosition(
   stageRole?: string | null,
   stageLabel?: string | null,
 ): boolean {
-  if (!userPos) return false;
-  const pos = userPos.trim().toLowerCase();
-  const r = (stageRole || "").trim().toLowerCase();
-  const l = (stageLabel || "").trim().toLowerCase();
-
-  if (pos.includes("check") && (r.includes("check") || l.includes("check"))) return true;
-  if (pos.includes("sec") && (r.includes("sec") || l.includes("sec"))) return true;
-  if ((pos.includes("hr") || pos.includes("human")) && (r.includes("hr") || l.includes("hr") || r.includes("human") || l.includes("human"))) return true;
-  if ((pos.includes("account") || pos.includes("payroll")) && (r.includes("account") || l.includes("account") || r.includes("payroll") || l.includes("payroll"))) return true;
-
-  if (r && (pos.includes(r) || r.includes(pos))) return true;
-  if (l && (pos.includes(l) || l.includes(pos))) return true;
-  return false;
+  const assigned = (stageRole || stageLabel)?.trim().toLowerCase();
+  return !!assigned && userPos?.trim().toLowerCase() === assigned;
 }
 
 export const getNextStage = (item: ApprovalItem): ApprovalStageItem | undefined => {

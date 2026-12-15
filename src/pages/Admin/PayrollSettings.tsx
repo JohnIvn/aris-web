@@ -47,12 +47,6 @@ export default function PayrollSettings() {
   const { user } = useAuth();
   const isAdmin = user?.role === "administrator" || user?.role === "admin";
 
-  useEffect(() => {
-    if (!isAdmin) {
-      navigate("/", { replace: true });
-    }
-  }, [isAdmin, navigate]);
-
   const [config, setConfig] = useState<PayrollConfigState>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -65,7 +59,7 @@ export default function PayrollSettings() {
   const [simHours, setSimHours] = useState<number>(30);
 
   useEffect(() => {
-    if (!isAdmin) return;
+
     let cancelled = false;
     async function loadConfig() {
       try {
@@ -88,7 +82,7 @@ export default function PayrollSettings() {
     return () => {
       cancelled = true;
     };
-  }, [isAdmin]);
+  }, []);
 
   const handleSave = async () => {
     try {
@@ -181,7 +175,7 @@ export default function PayrollSettings() {
     <div className="pb-6 max-w-6xl">
       {/* Top Breadcrumb and Actions */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <button
+        {isAdmin && <button
           type="button"
           onClick={() => navigate("/payroll")}
           className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold transition-colors hover:underline cursor-pointer"
@@ -191,7 +185,7 @@ export default function PayrollSettings() {
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
           Back to Payroll Records
-        </button>
+        </button>}
 
         {config.updatedAt && (
           <span className="text-right text-[11.5px]" style={{ color: "#8fa394" }}>

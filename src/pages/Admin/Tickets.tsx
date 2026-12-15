@@ -20,7 +20,7 @@ import { loadResource, saveResource } from "@/services/dataSource";
 
 type TicketMessage = {
   id: string;
-  author: "requester" | "admin";
+  author: "requester" | "admin" | "staff";
   text: string;
   time: string;
 };
@@ -29,6 +29,7 @@ type Ticket = {
   id: string;
   title: string;
   requester: string;
+  assignedTo?: string | null;
   status: "Open" | "In Progress" | "Resolved" | "Closed";
   createdAt: string;
   description?: string | null;
@@ -59,7 +60,8 @@ function formatDate(iso?: string | null) {
 
 export default function Tickets() {
   const { user } = useAuth();
-  const isAdmin = user.role === "admin" || user.role === "administrator";
+  const { data: permissions } = useResource<string[]>("/staff/permissions/me", []);
+  const canManage = permissions.includes("manage_support_tickets") || user.role === "admin" || user.role === "administrator";
   const { data: tickets, setData: setTickets, loading, error } = useResource<Ticket[]>("/support/tickets", []);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -136,11 +138,20 @@ export default function Tickets() {
     }
   }, [selectedTicket?.id, selectedTicket?.messages?.length, isRefreshingAll]);
 
-  const updateTicket = async (updatedTicket: Ticket) => {
+  const [assignees, setAssignees] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!canManage) return;
+    const controller = new AbortController();
+    loadResource<{ id: string; name: string }[]>("/support/ticket-assignees", [], controller.signal)
+      .then(setAssignees).catch(() => { if (!controller.signal.aborted) setSaveError("Unable to load ticket assignees."); });
+    return () => controller.abort();
+  }, [canManage]);
+
+  const updateTicket = async (updatedTicket: Ticket, assignmentOnly = false) => {
     setSaveError(null);
     try {
       const status = updatedTicket.status.toLowerCase().replace(" ", "_");
-      const saved = await saveResource<Ticket>(`/support/tickets/${updatedTicket.id}`, { status }, "PATCH");
+      const saved = await saveResource<Ticket>(`/support/tickets/${updatedTicket.id}`, assignmentOnly ? { assignedTo: updatedTicket.assignedTo } : { status }, "PATCH");
       setTickets((current) => current.map((ticket) => ticket.id === saved.id ? { ...ticket, ...saved } : ticket));
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : "Unable to save ticket changes.");
@@ -203,8 +214,8 @@ export default function Tickets() {
   return (
     <div className="pb-4">
       <PageTitle
-        title={isAdmin ? "Support Tickets" : "My Tickets"}
-        subtitle={isAdmin ? "Review and respond to support tickets from staff and faculty." : "Track your support requests and replies."}
+        title={canManage ? "Support Tickets" : "My Tickets"}
+        subtitle={canManage ? "Review and respond to support tickets from staff and faculty." : "Track your support requests and replies."}
         action={
           <div className="grid w-full grid-cols-2 gap-2 xl:flex xl:w-auto">
             <GhostButton
@@ -389,7 +400,14 @@ export default function Tickets() {
                   </div>
                 </div>
 
-                {isAdmin && (
+                {canManage && <label className="text-sm">Assigned to
+                  <select className="block rounded border px-2 py-1" value={selectedTicket.assignedTo || ""}
+                    onChange={e => void updateTicket({ ...selectedTicket, assignedTo: e.target.value || null }, true)}>
+                    <option value="">Unassigned</option>
+                    {assignees.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+                  </select>
+                </label>}
+                {canManage && (
                   <button
                     type="button"
                     onClick={() => setConfirmOpen(true)}
@@ -419,7 +437,7 @@ export default function Tickets() {
 
                 {/* Messages list */}
                 {selectedTicket.messages.map((message) => {
-                  const fromAdmin = message.author === "admin";
+                  const fromAdmin = message.author === "admin" || message.author === "staff";
                   return (
                     <div
                       key={message.id}
@@ -427,7 +445,7 @@ export default function Tickets() {
                     >
                       <div className="flex items-center gap-2 mb-1 px-1">
                         <span className="text-[11px] font-semibold text-[#8fa394]">
-                          {fromAdmin ? "Administrator" : selectedTicket.requester}
+                          {fromAdmin ? "Support team" : selectedTicket.requester}
                         </span>
                         <span className="text-[10.5px] text-[#b6c3ba]">
                           {formatTime(message.time)}
