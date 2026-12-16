@@ -1,3 +1,4 @@
+import { BookOpen, CalendarCheck, CalendarDays, ClipboardList, ClockAlert, GitPullRequest, Video } from "lucide-react";
 import type { JSX } from "react";
 
 export const BRAND = "#3a7d4e";
@@ -136,6 +137,31 @@ export const managementNav: NavItem[] = [
   },
 ];
 
+export const analyticsReports = [
+  ["cutoff-completion", "Cutoff Completion", "AR and DTR submissions for faculty on the roster through the selected cutoff."],
+  ["teaching-coverage", "AR Teaching Coverage", "Classes, topics, and hours documented in the latest AR from each faculty member for this cutoff."],
+  ["attendance-exceptions", "Attendance Exceptions", "Missing or overlapping times in DTR entries and linked biometric punch days."],
+  ["meeting-coverage", "Meeting Coverage", "Recorded meetings by course, including session status and duration."],
+  ["approval-turnaround", "Approval Turnaround", "Review times and pending submissions, ordered by days waiting. Stage and review times appear when recorded."],
+  ["meeting-actions", "Meeting Action Items", "Follow-up tasks recorded in meetings during this cutoff."],
+  ["faculty-timeline", "Faculty Daily Timeline", "Dated AR entries, DTR times, and meetings for the selected cutoff."],
+] as const;
+
+export const analyticsIcons = {
+  "cutoff-completion": CalendarCheck,
+  "teaching-coverage": BookOpen,
+  "attendance-exceptions": ClockAlert,
+  "meeting-coverage": Video,
+  "approval-turnaround": GitPullRequest,
+  "meeting-actions": ClipboardList,
+  "faculty-timeline": CalendarDays,
+};
+
+export const analyticsNav: NavItem[] = analyticsReports.map(([slug, label]) => {
+  const Icon = analyticsIcons[slug];
+  return { path: `/analytics/${slug}`, label, icon: <Icon size={18} strokeWidth={1.6} /> };
+});
+
 export const hardwareNav: NavItem[] = [
   {
     path: "/enroll",
@@ -268,6 +294,7 @@ export const settingsNav: NavItem[] = [
 export const allNav = [
   ...mainNav,
   ...managementNav,
+  ...analyticsNav,
   ...hardwareNav,
   ...supportNav,
   ...settingsNav,

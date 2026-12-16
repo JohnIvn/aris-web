@@ -1,7 +1,7 @@
 import { Outlet, useLocation, useNavigate } from "react-router"
 import { useState, useEffect, useRef, useLayoutEffect } from "react"
 import arisLogo from "@/assets/brand/image.png"
-import { BRAND, BRAND_DARK, hardwareNav, mainNav, managementNav, settingsNav, supportNav, type NavItem } from "@/config/navigation"
+import { BRAND, BRAND_DARK, analyticsNav, hardwareNav, mainNav, managementNav, settingsNav, supportNav, type NavItem } from "@/config/navigation"
 import type { UserAccount } from "@/data/demoAccounts"
 import { GhostButton, Modal, PrimaryButton, SearchInput } from "@/components/ui"
 import { useResource } from "@/hooks/useResource"
@@ -151,13 +151,14 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
     ? managementNav.filter((item) => !item.path.startsWith("/payroll"))
     : managementNav
 
-  const searchItems = [...mainNav, ...visibleManagementNav, ...hardwareNav, ...supportNav, ...settingsNav].filter((item) =>
+  const searchItems = [...mainNav, ...visibleManagementNav, ...analyticsNav, ...hardwareNav, ...supportNav, ...settingsNav].filter((item) =>
     item.label.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   )
 
   const navSections = [
     { title: "Main", items: mainNav },
     { title: "Management", items: visibleManagementNav },
+    { title: "Analytics", items: analyticsNav },
     { title: "Hardware", items: hardwareNav },
     { title: "Support", items: supportNav },
     { title: "Settings", items: settingsNav },
@@ -220,50 +221,18 @@ export default function Root({ onSignOut, user }: { onSignOut: () => void; user:
           onScroll={(event) => { sidebarScrollTop.current = event.currentTarget.scrollTop }}
           className={`flex-1 overflow-y-auto ${sidebarCollapsed ? "px-0" : "px-3"}`}
         >
-          {!sidebarCollapsed && <p
-            className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-2 pb-1.5"
-            style={{ color: "#b6c3ba" }}
-          >
-            Main
-          </p>}
-          {mainNav.map((item) => (
-            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
-          ))}
-          {!sidebarCollapsed && <p
-            className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
-            style={{ color: "#b6c3ba" }}
-          >
-            Management
-          </p>}
-          {visibleManagementNav.map((item) => (
-            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
-          ))}
-          {!sidebarCollapsed && <p
-            className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
-            style={{ color: "#b6c3ba" }}
-          >
-            Hardware
-          </p>}
-          {hardwareNav.map((item) => (
-            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
-          ))}
-          {!sidebarCollapsed && <p
-            className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
-            style={{ color: "#b6c3ba" }}
-          >
-            Support
-          </p>}
-          {supportNav.map((item) => (
-            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
-          ))}
-          {!sidebarCollapsed && <p
-            className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
-            style={{ color: "#b6c3ba" }}
-          >
-            Settings
-          </p>}
-          {settingsNav.map((item) => (
-            <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
+          {navSections.map((section) => (
+            <div key={section.title}>
+              {!sidebarCollapsed && <p
+                className="text-[10px] uppercase tracking-widest font-semibold px-3 pt-4 pb-1.5"
+                style={{ color: "#b6c3ba" }}
+              >
+                {section.title}
+              </p>}
+              {section.items.map((item) => (
+                <NavButton key={item.path} item={item} active={isNavItemActive(item, location.pathname)} collapsed={sidebarCollapsed} onNavigate={navigate} />
+              ))}
+            </div>
           ))}
         </nav>
 

@@ -7,6 +7,8 @@ import Login from "@/components/Login";
 import TermsOfService from "@/pages/TermsOfService";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 import Downloads from "@/pages/Downloads";
+import AnalyticsReport from "@/pages/Admin/AnalyticsReport";
+import { analyticsReports } from "@/config/navigation";
 import Dashboard from "@/pages/Admin/Dashboard";
 import Announcements from "@/pages/Admin/Announcements";
 import Curriculum from "@/pages/Admin/Curriculum";
@@ -157,6 +159,11 @@ export const router = createBrowserRouter([
     ErrorBoundary: RouteErrorBoundary,
     children: [
       { index: true, Component: Dashboard },
+      { path: "analytics", element: <Navigate to="/analytics/cutoff-completion" replace /> },
+      ...analyticsReports.map(([slug, title, description]) => ({
+        path: `analytics/${slug}`,
+        element: <AnalyticsReport key={slug} slug={slug} title={title} description={description} />,
+      })),
       { path: "notifications", Component: Announcements },
       { path: "notifications/new", Component: Announcements },
       { path: "roles", Component: StaffRoles },
