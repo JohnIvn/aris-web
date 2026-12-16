@@ -1,5 +1,6 @@
-import { useRef, useState } from "react"
-import { Link } from "react-router"
+import { useState } from "react"
+import PasswordResetForm from "./PasswordResetForm";
+import { Link, useLocation } from "react-router"
 import { Mail } from "lucide-react"
 import arisLogo from "@/assets/brand/image.png"
 import { GhostButton, Modal, PrimaryButton } from "@/components/ui"
@@ -26,18 +27,10 @@ export default function Login({
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [dialog, setDialog] = useState<"forgot" | "contact" | null>(null);
-  const resetFormRef = useRef<HTMLFormElement>(null);
-
-  const handlePasswordReset = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const body = `Hello IT Administration,\n\nPlease help me reset the password for my ARIS ${audience} account.\n\nAccount email: ${email.trim()}`;
-    window.location.href = supportMailto(
-      `ARIS ${audience} password reset`,
-      body,
-    );
-    setDialog(null);
-  };
+  const location = useLocation();
+  const [dialog, setDialog] = useState<"forgot" | "contact" | null>(
+    location.pathname === "/forgot-password" ? "forgot" : null,
+  );
 
   const contactSupport = () => {
     const body = `Hello IT Administration,\n\nI need help with my ARIS ${audience} account.\n\nAccount email: ${email.trim() || "Not provided"}`;
@@ -448,16 +441,7 @@ export default function Login({
           </div>
         }
         actions={
-          dialog === "forgot" ? (
-            <>
-              <GhostButton onClick={() => setDialog(null)}>Cancel</GhostButton>
-              <PrimaryButton
-                onClick={() => resetFormRef.current?.requestSubmit()}
-              >
-                Email IT
-              </PrimaryButton>
-            </>
-          ) : (
+          dialog === "forgot" ? undefined : (
             <>
               <GhostButton onClick={() => setDialog(null)}>Close</GhostButton>
               <PrimaryButton onClick={contactSupport}>Email IT</PrimaryButton>
@@ -466,33 +450,7 @@ export default function Login({
         }
       >
         {dialog === "forgot" ? (
-          <>
-            <p>
-              Enter your account email. ARIS will open a prefilled request to
-              IT; it does not send automatic reset links.
-            </p>
-            <form
-              ref={resetFormRef}
-              onSubmit={handlePasswordReset}
-              className="mt-4"
-            >
-              <label
-                className="block text-[12.5px] font-medium"
-                style={{ color: "#3d4a41" }}
-              >
-                Account email
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="email"
-                  className="mt-1.5 h-11 w-full rounded-xl border bg-white px-3.5 text-[14px] outline-none focus:border-[#3a7d4e]"
-                  style={{ borderColor: "#e2e8e4", color: "#111c14" }}
-                />
-              </label>
-            </form>
-          </>
+          <PasswordResetForm initialEmail={email} close={() => setDialog(null)} />
         ) : (
           <div className="space-y-3">
             <p>

@@ -97,7 +97,7 @@ export default function Support() {
           <div className="mt-3 divide-y divide-[#eef1ef]">
             <details className="py-3">
               <summary className="cursor-pointer text-[13px] font-medium text-[#3d4a41]">How do I reset my password?</summary>
-              <p className="mt-2 text-[12px] leading-relaxed text-[#738176]">Use Forgot? on the sign-in screen to prepare a password-reset request for IT.</p>
+              <p className="mt-2 text-[12px] leading-relaxed text-[#738176]">Select Forgot password on the sign-in screen to receive a reset code by email.</p>
             </details>
             <details className="py-3">
               <summary className="cursor-pointer text-[13px] font-medium text-[#3d4a41]">Where can I review backup status?</summary>

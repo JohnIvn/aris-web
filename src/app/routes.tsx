@@ -142,6 +142,11 @@ export const router = createBrowserRouter([
     ErrorBoundary: RouteErrorBoundary,
   },
   {
+    path: "/forgot-password",
+    Component: LoginPage,
+    ErrorBoundary: RouteErrorBoundary,
+  },
+  {
     path: "/login",
     Component: LoginPage,
     ErrorBoundary: RouteErrorBoundary,
