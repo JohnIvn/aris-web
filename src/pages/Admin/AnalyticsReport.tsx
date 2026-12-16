@@ -1,4 +1,6 @@
-﻿import { useState } from "react";
+import AnalyticsDetail from "./AnalyticsDetail";
+import { detailViews, type DetailView } from "./analyticsDetails";
+import { useState } from "react";
 import { Download } from "lucide-react";
 import { Badge, Card, CardHeader, GhostButton, PageTitle, PrimaryButton, SearchInput, StatCard, TablePagination, usePagination } from "@/components/ui";
 import ReportGraph from "./ReportGraph";
@@ -12,7 +14,7 @@ const empty: Report = { columns: [], rows: [] };
 // Each report places its main comparison beside or above the measures it explains.
 const metricRow = "grid grid-cols-1 gap-3 sm:grid-cols-3";
 const metricRail = "grid gap-3 sm:grid-cols-3 xl:grid-cols-1";
-const reportLayouts: Record<ReportSlug, [string, string, string]> = {
+const reportLayouts: Record<Exclude<ReportSlug,"submission-timeliness">, [string, string, string]> = {
   "cutoff-completion": ["grid gap-3 xl:grid-cols-[2fr_1fr]", metricRail + " xl:col-start-2 xl:row-start-1", "min-w-0 xl:col-start-1 xl:row-start-1 self-center"],
   "teaching-coverage": ["grid gap-3", metricRow, "min-w-0"],
   "attendance-exceptions": ["grid gap-3 xl:grid-cols-[1fr_2fr]", metricRail, "min-w-0 self-center"],
@@ -25,6 +27,7 @@ const reportLayouts: Record<ReportSlug, [string, string, string]> = {
 export default function AnalyticsReport({ slug, title, description }: {
   slug: ReportSlug; title: string; description: string;
 }) {
+  const [view,setView] = useState<DetailView|"overview">(slug === "submission-timeliness" ? slug : "overview");
   const today = new Date();
   const [month, setMonth] = useState(() => today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0"));
   const [half, setHalf] = useState(today.getDate() <= 15 ? "01" : "16");
@@ -41,12 +44,19 @@ export default function AnalyticsReport({ slug, title, description }: {
           <option value="01">1st–15th</option><option value="16">16th–end of month</option>
         </select>
       </>} />
-      <ReportBody key={period} slug={slug} period={period} title={title} />
+      {slug !== "submission-timeliness" && <div className="mb-4 flex flex-wrap gap-2" aria-label="Report views">
+        {([["overview","Overview"], ...detailViews[slug]] as const).map(([key,label]) =>
+          <button type="button" key={key} aria-pressed={view===key} onClick={()=>setView(key)}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold ${view===key?"border-[#37764f] bg-[#37764f] text-white":"border-[#dce5df] bg-white text-[#526559]"}`}>{label}</button>)}
+      </div>}
+      {view==="overview" && slug!=="submission-timeliness" ? <ReportBody key={period} slug={slug} period={period} title={title} />
+        : <AnalyticsDetail key={period+view} period={period} view={view==="overview"?"submission-timeliness":view}
+            title={detailViews[slug].find(([key])=>key===view)?.[1]??title}/>}
     </section>
   );
 }
 
-function ReportBody({ slug, period, title }: { slug: ReportSlug; period: string; title: string }) {
+function ReportBody({ slug, period, title }: { slug: Exclude<ReportSlug,"submission-timeliness">; period: string; title: string }) {
   const prior = previousCutoff(period);
   const current = useResource<Report>(`/analytics/${slug}?period=${period}`, empty);
   const previous = useResource<Report>(`/analytics/${slug}?period=${prior}`, empty);

@@ -1,4 +1,4 @@
-import { BookOpen, CalendarCheck, CalendarDays, ClipboardList, ClockAlert, GitPullRequest, Video } from "lucide-react";
+import { AlarmClockCheck, BookOpen, CalendarCheck, CalendarDays, ClipboardList, ClockAlert, GitPullRequest, Video } from "lucide-react";
 import type { JSX } from "react";
 
 export const BRAND = "#3a7d4e";
@@ -138,6 +138,7 @@ export const managementNav: NavItem[] = [
 ];
 
 export const analyticsReports = [
+  ["submission-timeliness", "Submission Timeliness", "First filings, official deadlines, and outstanding documents by cutoff."],
   ["cutoff-completion", "Cutoff Completion", "AR and DTR submissions for faculty on the roster through the selected cutoff."],
   ["teaching-coverage", "AR Teaching Coverage", "Classes, topics, and hours documented in the latest AR from each faculty member for this cutoff."],
   ["attendance-exceptions", "Attendance Exceptions", "Missing or overlapping times in DTR entries and linked biometric punch days."],
@@ -148,6 +149,7 @@ export const analyticsReports = [
 ] as const;
 
 export const analyticsIcons = {
+  "submission-timeliness": AlarmClockCheck,
   "cutoff-completion": CalendarCheck,
   "teaching-coverage": BookOpen,
   "attendance-exceptions": ClockAlert,
