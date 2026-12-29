@@ -1,0 +1,344 @@
+import { useEffect, useRef, useState } from "react";
+import type {
+  PDFDocumentLoadingTask,
+  PDFDocumentProxy,
+  RenderTask,
+} from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+
+type Props = {
+  bytes: Uint8Array | null;
+  heightClassName?: string;
+};
+
+export default function PdfViewer({
+  bytes,
+  heightClassName = "h-[72vh] min-h-[360px] max-h-[900px]",
+}: Props) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [width, setWidth] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const updateWidth = () => setWidth(Math.max(0, container.clientWidth - 32));
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!bytes) {
+      setPdf(null);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    let loadingTask: PDFDocumentLoadingTask | null = null;
+    setPdf(null);
+    setError(null);
+    setZoom(1);
+    setCurrentPage(1);
+    pageRefs.current = [];
+
+    void import("pdfjs-dist")
+      .then((pdfjs) => {
+        if (cancelled) return null;
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        loadingTask = pdfjs.getDocument({ data: bytes.slice() });
+        return loadingTask.promise;
+      })
+      .then((document) => {
+        if (document && !cancelled) setPdf(document);
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) {
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Unable to load the PDF preview.",
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (loadingTask) void loadingTask.destroy();
+    };
+  }, [bytes]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!pdf || !container) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const mostVisible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        const pageNumber = Number(
+          (mostVisible?.target as HTMLElement | undefined)?.dataset.pageNumber,
+        );
+        if (pageNumber) setCurrentPage(pageNumber);
+      },
+      { root: container, threshold: [0.25, 0.5, 0.75, 1] },
+    );
+
+    pageRefs.current.forEach((page) => {
+      if (page) observer.observe(page);
+    });
+    return () => observer.disconnect();
+  }, [pdf, width, zoom]);
+
+  const goToPage = (pageNumber: number) => {
+    if (!pdf) return;
+    const target = Math.max(1, Math.min(pdf.numPages, pageNumber));
+    const page = pageRefs.current[target - 1];
+    const container = containerRef.current;
+    if (!page || !container) return;
+
+    setCurrentPage(target);
+    container.scrollTo({
+      top: page.offsetTop - container.offsetTop,
+      behavior: "smooth",
+    });
+  };
+
+  const downloadPdf = () => {
+    if (!bytes) return;
+    const url = URL.createObjectURL(
+      new Blob([bytes as BlobPart], { type: "application/pdf" }),
+    );
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "document-preview.pdf";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const openPdf = () => {
+    if (!bytes) return;
+    const url = URL.createObjectURL(
+      new Blob([bytes as BlobPart], { type: "application/pdf" }),
+    );
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.target = "_blank";
+    anchor.rel = "noopener";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+  };
+
+  return (
+    <div
+      className={`${heightClassName} flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-[#e2e8e4] bg-[#e5e9e6]`}
+    >
+      <div
+        role="toolbar"
+        aria-label="PDF preview controls"
+        className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[#454545] bg-[#343434] px-2 py-1.5 text-xs text-white"
+      >
+        <button
+          type="button"
+          aria-label="Previous page"
+          title="Previous page"
+          disabled={!pdf || currentPage <= 1}
+          onClick={() => goToPage(currentPage - 1)}
+          className="h-8 w-8 rounded hover:bg-white/15 disabled:opacity-40"
+        >
+          ‹
+        </button>
+        <span className="min-w-[52px] text-center">
+          {pdf ? `${currentPage} / ${pdf.numPages}` : "— / —"}
+        </span>
+        <button
+          type="button"
+          aria-label="Next page"
+          title="Next page"
+          disabled={!pdf || currentPage >= pdf.numPages}
+          onClick={() => goToPage(currentPage + 1)}
+          className="h-8 w-8 rounded hover:bg-white/15 disabled:opacity-40"
+        >
+          ›
+        </button>
+        <span className="mx-1 h-6 border-l border-white/20" />
+        <button
+          type="button"
+          aria-label="Zoom out"
+          title="Zoom out"
+          disabled={!pdf || zoom <= 0.5}
+          onClick={() => setZoom((value) => Math.max(0.5, value - 0.1))}
+          className="h-8 w-8 rounded text-lg hover:bg-white/15 disabled:opacity-40"
+        >
+          −
+        </button>
+        <span className="min-w-[44px] text-center">
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          type="button"
+          aria-label="Zoom in"
+          title="Zoom in"
+          disabled={!pdf || zoom >= 3}
+          onClick={() => setZoom((value) => Math.min(3, value + 0.1))}
+          className="h-8 w-8 rounded text-lg hover:bg-white/15 disabled:opacity-40"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          disabled={!pdf || zoom === 1}
+          onClick={() => setZoom(1)}
+          className="h-8 rounded px-2 hover:bg-white/15 disabled:opacity-40"
+        >
+          Fit width
+        </button>
+        <span className="min-w-2 flex-1" />
+        <button
+          type="button"
+          disabled={!bytes}
+          onClick={openPdf}
+          className="h-8 rounded px-2 hover:bg-white/15 disabled:opacity-40"
+        >
+          Open PDF
+        </button>
+        <button
+          type="button"
+          disabled={!bytes}
+          onClick={downloadPdf}
+          className="h-8 rounded px-2 hover:bg-white/15 disabled:opacity-40"
+        >
+          Download PDF
+        </button>
+      </div>
+
+      <div
+        ref={containerRef}
+        className="relative min-h-0 w-full min-w-0 flex-1 overflow-auto"
+      >
+        {error ? (
+          <p className="p-4 text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : !pdf || width === 0 ? (
+          <p className="p-4 text-center text-sm text-[#5a6b5e]">
+            {bytes ? "Loading PDF preview..." : ""}
+          </p>
+        ) : (
+          <div
+            className={`flex min-w-full flex-col gap-4 p-4 ${
+              zoom > 1 ? "items-start" : "items-center"
+            }`}
+          >
+            {Array.from({ length: pdf.numPages }, (_, index) => (
+              <PdfPage
+                key={`${index + 1}-${width}-${zoom}`}
+                document={pdf}
+                pageNumber={index + 1}
+                width={width * zoom}
+                pageRef={(element) => {
+                  pageRefs.current[index] = element;
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PdfPage({
+  document,
+  pageNumber,
+  width,
+  pageRef,
+}: {
+  document: PDFDocumentProxy;
+  pageNumber: number;
+  width: number;
+  pageRef: (element: HTMLDivElement | null) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let cancelled = false;
+    let renderTask: RenderTask | null = null;
+    setError(null);
+
+    void document
+      .getPage(pageNumber)
+      .then((page) => {
+        if (cancelled) return;
+
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = width / baseViewport.width;
+        const viewport = page.getViewport({ scale });
+        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(viewport.width * outputScale);
+        canvas.height = Math.floor(viewport.height * outputScale);
+        canvas.style.width = `${viewport.width}px`;
+        canvas.style.height = `${viewport.height}px`;
+
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) {
+          setError("Unable to render a PDF page.");
+          return;
+        }
+
+        renderTask = page.render({
+          canvas,
+          viewport,
+          transform: [outputScale, 0, 0, outputScale, 0, 0],
+        });
+        return renderTask.promise;
+      })
+      .catch((reason: unknown) => {
+        if (
+          !cancelled &&
+          !(reason instanceof Error &&
+            reason.name === "RenderingCancelledException")
+        ) {
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Unable to render a PDF page.",
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+    };
+  }, [document, pageNumber, width]);
+
+  return (
+    <div ref={pageRef} data-page-number={pageNumber} className="max-w-full">
+      {error ? (
+        <p className="text-sm text-red-700" role="alert">
+          {error}
+        </p>
+      ) : (
+        <canvas
+          ref={canvasRef}
+          className="block max-w-full bg-white shadow-md"
+          aria-label={`PDF page ${pageNumber}`}
+        />
+      )}
+    </div>
+  );
+}

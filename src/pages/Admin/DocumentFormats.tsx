@@ -16,14 +16,14 @@ import {
   Tabs,
   usePagination,
 } from "@/components/ui";
-import DocxViewer from "@/components/DocxViewer";
+import PdfViewer from "@/components/PdfViewer";
 import {
-  base64ToBytes,
   deleteReportFormat,
   displayFormatName,
   downloadReportFormat,
   formatFileSize,
   listReportFormats,
+  previewReportFormat,
   setMainReportFormat,
   triggerDocxDownload,
   uploadReportFormat,
@@ -102,7 +102,9 @@ export default function DocumentFormats() {
   const [previewTarget, setPreviewTarget] = useState<ReportFormatFile | null>(
     null,
   );
-  const [previewBytes, setPreviewBytes] = useState<Uint8Array | null>(null);
+  const [previewPdfBytes, setPreviewPdfBytes] = useState<Uint8Array | null>(
+    null,
+  );
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
@@ -276,12 +278,11 @@ export default function DocumentFormats() {
   const handlePreview = useCallback(
     async (file: ReportFormatFile) => {
       setPreviewTarget(file);
-      setPreviewBytes(null);
+      setPreviewPdfBytes(null);
       setPreviewError(null);
       setPreviewLoading(true);
       try {
-        const downloaded = await downloadReportFormat(format, file.name);
-        setPreviewBytes(base64ToBytes(downloaded.content));
+        setPreviewPdfBytes(await previewReportFormat(format, file.name));
       } catch (err) {
         setPreviewError(
           err instanceof Error ? err.message : "Failed to load document preview.",
@@ -799,7 +800,7 @@ export default function DocumentFormats() {
         isOpen={Boolean(previewTarget)}
         onClose={() => {
           setPreviewTarget(null);
-          setPreviewBytes(null);
+          setPreviewPdfBytes(null);
           setPreviewError(null);
         }}
         title={
@@ -836,7 +837,7 @@ export default function DocumentFormats() {
                 className="rounded-xl border border-[#e2e8e4] bg-[#fafbfa] py-16 text-center text-[13px]"
                 style={{ color: "#5a6b5e" }}
               >
-                Loading document preview...
+                Converting DOCX to PDF with LibreOffice...
               </div>
             ) : previewError ? (
               <div
@@ -850,10 +851,7 @@ export default function DocumentFormats() {
                 {previewError}
               </div>
             ) : (
-              <DocxViewer
-                bytes={previewBytes}
-                onError={(err) => setPreviewError(err.message)}
-              />
+              <PdfViewer bytes={previewPdfBytes} />
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -882,7 +880,7 @@ export default function DocumentFormats() {
                 type="button"
                 onClick={() => {
                   setPreviewTarget(null);
-                  setPreviewBytes(null);
+                  setPreviewPdfBytes(null);
                   setPreviewError(null);
                 }}
               >

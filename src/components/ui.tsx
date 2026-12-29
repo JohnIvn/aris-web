@@ -2,9 +2,14 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { BRAND } from "@/config/navigation";
-import DocxViewer from "@/components/DocxViewer";
+import PdfViewer from "@/components/PdfViewer";
 import { buildArPreviewFromRecord } from "@/services/arPreviewBuilder";
-import { base64ToBytes, fetchMainReportFormat, triggerDocxDownload } from "@/services/reportFormatService";
+import {
+  base64ToBytes,
+  convertDocxPreview,
+  fetchMainReportFormat,
+  triggerDocxDownload,
+} from "@/services/reportFormatService";
 
 export function Card({
   children,
@@ -1052,10 +1057,14 @@ export function DocumentPreviewSection({
   record: RecordPayload;
   embedded?: boolean;
 }) {
-  const [renderError, setRenderError] = useState<string | null>(null);
   const [generatedBytes, setGeneratedBytes] = useState<Uint8Array | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [previewPdfBytes, setPreviewPdfBytes] = useState<Uint8Array | null>(
+    null,
+  );
+  const [converting, setConverting] = useState(false);
+  const [conversionError, setConversionError] = useState<string | null>(null);
 
   const attachedContent = record.exportFile?.content;
   const fileName =
@@ -1075,7 +1084,6 @@ export function DocumentPreviewSection({
   }, [attachedContent]);
 
   useEffect(() => {
-    setRenderError(null);
     if (attachedContent || type === "DTR") {
       setGeneratedBytes(null);
       setGenError(null);
@@ -1113,7 +1121,42 @@ export function DocumentPreviewSection({
   }, [attachedContent, record, type]);
 
   const activeBytes = attachedBytes ?? generatedBytes;
-  const errorMessage = decodeError || genError || renderError;
+  const errorMessage = decodeError || genError || conversionError;
+
+  useEffect(() => {
+    if (!activeBytes) {
+      setPreviewPdfBytes(null);
+      setConversionError(null);
+      setConverting(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewPdfBytes(null);
+    setConversionError(null);
+    setConverting(true);
+
+    convertDocxPreview(type === "DTR" ? "dtr" : "ar", activeBytes)
+      .then((pdf) => {
+        if (!cancelled) setPreviewPdfBytes(pdf);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setConversionError(
+            err instanceof Error
+              ? err.message
+              : "Unable to convert the DOCX preview to PDF.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setConverting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBytes, type]);
 
   const handleDownload = () => {
     if (attachedContent) {
@@ -1153,12 +1196,14 @@ export function DocumentPreviewSection({
         )}
       </div>
 
-      {generating ? (
+      {generating || converting ? (
         <div
           className="rounded-xl border border-[#e2e8e4] bg-[#fafbfa] py-12 text-center text-[13px]"
           style={{ color: "#5a6b5e" }}
         >
-          Generating document preview...
+          {generating
+            ? "Generating document preview..."
+            : "Converting DOCX to PDF with LibreOffice..."}
         </div>
       ) : errorMessage ? (
         <div
@@ -1172,10 +1217,7 @@ export function DocumentPreviewSection({
           {errorMessage}
         </div>
       ) : (
-        <DocxViewer
-          bytes={activeBytes}
-          onError={(err) => setRenderError(err.message)}
-        />
+        <PdfViewer bytes={previewPdfBytes} />
       )}
     </div>
   );

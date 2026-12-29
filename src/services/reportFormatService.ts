@@ -1,4 +1,4 @@
-import axios, { type AxiosRequestConfig } from "axios";
+import axios, { type AxiosRequestConfig, type AxiosResponse } from "axios";
 import { apiClient } from "./apiClient";
 
 export type ReportFormatKind = "ar" | "dtr";
@@ -62,6 +62,51 @@ export function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(offset, offset + chunkSize),
+    );
+  }
+  return btoa(binary);
+}
+
+async function requestPdf(
+  request: Promise<AxiosResponse<ArrayBuffer>>,
+): Promise<Uint8Array> {
+  try {
+    const response = await request;
+    return new Uint8Array(response.data);
+  } catch (err) {
+    if (axios.isAxiosError(err)) {
+      const data = err.response?.data;
+      let message =
+        (data as { message?: string } | undefined)?.message ??
+        `Request failed (${err.response?.status ?? err.message})`;
+
+      if (data instanceof ArrayBuffer) {
+        const text = new TextDecoder().decode(data);
+        try {
+          const body = JSON.parse(text) as {
+            message?: string | string[];
+            error?: string | string[];
+          };
+          const detail = body.message ?? body.error;
+          if (typeof detail === "string") message = detail;
+          else if (Array.isArray(detail)) message = detail.join(", ");
+        } catch {
+          if (text.trim()) message = text;
+        }
+      }
+
+      throw new Error(message, { cause: err });
+    }
+    throw err;
+  }
+}
+
 export function triggerDocxDownload(filename: string, base64Content: string) {
   const bytes = base64ToBytes(base64Content);
   const blob = new Blob([bytes as BlobPart], { type: DOCX_MIME });
@@ -107,6 +152,38 @@ export async function downloadReportFormat(
     throw new Error("Format file is empty or unavailable");
   }
   return { name: data.name ?? name, content: data.content };
+}
+
+export async function previewReportFormat(
+  format: ReportFormatKind,
+  name: string,
+): Promise<Uint8Array> {
+  return requestPdf(
+    apiClient.get<ArrayBuffer>(
+      `/reports/formats/${format}/preview`,
+      {
+        params: { name },
+        responseType: "arraybuffer",
+        headers: { Accept: "application/pdf" },
+      },
+    ),
+  );
+}
+
+export async function convertDocxPreview(
+  format: ReportFormatKind,
+  bytes: Uint8Array,
+): Promise<Uint8Array> {
+  return requestPdf(
+    apiClient.post<ArrayBuffer>(
+      `/reports/formats/${format}/preview`,
+      { content: bytesToBase64(bytes) },
+      {
+        responseType: "arraybuffer",
+        headers: { Accept: "application/pdf" },
+      },
+    ),
+  );
 }
 
 export async function uploadReportFormat(

@@ -60,6 +60,10 @@ Page resources are isolated in `src/services/dataSource.ts` and use these routes
 
 Resource responses may be raw JSON or wrapped as `{ "ok": true, "data": ... }`. Shared page UI components, including `Card`, `StatCard`, and `StatGrid`, live in `src/components/ui.tsx`. Administrator pages are under `src/pages/Admin`.
 
+## DOCX Template Preview
+
+The Document Formats, Audit Detail, and Staff Approvals previews request PDFs from the ARIS API, which converts the selected or generated DOCX with LibreOffice Writer. The API runtime must have LibreOffice Writer (`soffice`) installed; the ARIS API Docker image installs it. The DOCX file remains unchanged for download.
+
 ## Validation
 
 ```bash
