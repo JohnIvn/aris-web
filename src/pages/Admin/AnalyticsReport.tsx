@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download } from "lucide-react";
 import { Badge, Card, CardHeader, GhostButton, PageTitle, PrimaryButton, SearchInput, StatCard, TablePagination, usePagination } from "@/components/ui";
 import ReportGraph from "./ReportGraph";
+import AttendanceMonitoring from "./AttendanceMonitoring";
 import { useResource } from "@/hooks/useResource";
 import { analyze, previousCutoff, type Report, type ReportSlug } from "./reportAnalytics";
 
@@ -44,6 +45,7 @@ export default function AnalyticsReport({ slug, title, description }: {
           <option value="01">1st–15th</option><option value="16">16th–end of month</option>
         </select>
       </>} />
+      {slug === "attendance-exceptions" && <AttendanceMonitoring />}
       {slug !== "submission-timeliness" && <div className="mb-4 flex flex-wrap gap-2" aria-label="Report views">
         {([["overview","Overview"], ...detailViews[slug]] as const).map(([key,label]) =>
           <button type="button" key={key} aria-pressed={view===key} onClick={()=>setView(key)}
