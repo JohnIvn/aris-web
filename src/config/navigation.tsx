@@ -263,6 +263,16 @@ export const settingsNav: NavItem[] = [
     ),
   },
   {
+    path: "/database/egress",
+    label: "Database Egress",
+    icon: icon(
+      <>
+        <path d="M3 3v18h18" />
+        <path d="M18 17V9M13 17V5M8 17v-3" />
+      </>,
+    ),
+  },
+  {
     path: "/hardware-monitoring",
     label: "Hardware Monitoring",
     icon: icon(<path d="M4 17l6-6-6-6M12 19h8" />),

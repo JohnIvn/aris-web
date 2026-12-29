@@ -22,6 +22,7 @@ import AIML from "@/pages/Admin/AIML";
 import Audit from "@/pages/Admin/Audit";
 import AuditDetail from "@/pages/Admin/AuditDetail";
 import SystemLogs from "@/pages/Admin/SystemLogs";
+import DatabaseEgress from "@/pages/Admin/DatabaseEgress";
 import Database from "@/pages/Admin/Database";
 import SoftwareMonitoring from "@/pages/Admin/SoftwareMonitoring";
 import UserSettings from "@/pages/Admin/UserSettings";
@@ -201,6 +202,7 @@ export const router = createBrowserRouter([
       { path: "audit", Component: Audit },
       { path: "audit/:id", Component: AuditDetail },
       { path: "system-logs", Component: SystemLogs },
+      { path: "database/egress", Component: DatabaseEgress },
       { path: "database/health", Component: DatabaseHealth },
       { path: "database", Component: Database },
       { path: "enroll", Component: Enroll },
