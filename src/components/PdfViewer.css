@@ -1,0 +1,52 @@
+.pdf-preview-page {
+  position: relative;
+  flex: 0 0 auto;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
+
+.pdf-preview-canvas {
+  display: block;
+}
+
+.pdf-preview-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  color-scheme: only light;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+  --scale-factor: 1;
+  --total-scale-factor: var(--scale-factor);
+  --text-scale-factor: var(--total-scale-factor);
+  --min-font-size: 1;
+  --min-font-size-inv: 1;
+}
+
+.pdf-preview-text-layer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.pdf-preview-text-layer > :not(.markedContent),
+.pdf-preview-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+
+.pdf-preview-text-layer ::selection {
+  background: rgb(0 0 255 / 25%);
+  color: transparent;
+}

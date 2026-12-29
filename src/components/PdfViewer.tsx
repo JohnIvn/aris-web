@@ -5,6 +5,10 @@ import type {
   RenderTask,
 } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import "./PdfViewer.css";
+
+type PdfJsModule = typeof import("pdfjs-dist");
+type PdfTextLayer = InstanceType<PdfJsModule["TextLayer"]>;
 
 type Props = {
   bytes: Uint8Array | null;
@@ -17,6 +21,7 @@ export default function PdfViewer({
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [pdfjs, setPdfjs] = useState<PdfJsModule | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [width, setWidth] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +41,7 @@ export default function PdfViewer({
 
   useEffect(() => {
     if (!bytes) {
+      setPdfjs(null);
       setPdf(null);
       setError(null);
       return;
@@ -43,6 +49,7 @@ export default function PdfViewer({
 
     let cancelled = false;
     let loadingTask: PDFDocumentLoadingTask | null = null;
+    setPdfjs(null);
     setPdf(null);
     setError(null);
     setZoom(1);
@@ -50,14 +57,20 @@ export default function PdfViewer({
     pageRefs.current = [];
 
     void import("pdfjs-dist")
-      .then((pdfjs) => {
+      .then((pdfjsModule) => {
         if (cancelled) return null;
-        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-        loadingTask = pdfjs.getDocument({ data: bytes.slice() });
-        return loadingTask.promise;
+        pdfjsModule.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        loadingTask = pdfjsModule.getDocument({ data: bytes.slice() });
+        return loadingTask.promise.then((document) => ({
+          document,
+          pdfjsModule,
+        }));
       })
-      .then((document) => {
-        if (document && !cancelled) setPdf(document);
+      .then((loaded) => {
+        if (loaded && !cancelled) {
+          setPdfjs(loaded.pdfjsModule);
+          setPdf(loaded.document);
+        }
       })
       .catch((reason: unknown) => {
         if (!cancelled) {
@@ -112,18 +125,6 @@ export default function PdfViewer({
     });
   };
 
-  const downloadPdf = () => {
-    if (!bytes) return;
-    const url = URL.createObjectURL(
-      new Blob([bytes as BlobPart], { type: "application/pdf" }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "document-preview.pdf";
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   const openPdf = () => {
     if (!bytes) return;
     const url = URL.createObjectURL(
@@ -137,6 +138,18 @@ export default function PdfViewer({
     setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
   };
 
+  const downloadPdf = () => {
+    if (!bytes) return;
+    const url = URL.createObjectURL(
+      new Blob([bytes as BlobPart], { type: "application/pdf" }),
+    );
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "document-preview.pdf";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div
       className={`${heightClassName} flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-[#e2e8e4] bg-[#e5e9e6]`}
@@ -144,7 +157,7 @@ export default function PdfViewer({
       <div
         role="toolbar"
         aria-label="PDF preview controls"
-        className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[#454545] bg-[#343434] px-2 py-1.5 text-xs text-white"
+        className="flex h-8 shrink-0 flex-nowrap items-center gap-0 overflow-hidden border-b border-[#454545] bg-[#343434] px-1 text-[9px] text-white"
       >
         <button
           type="button"
@@ -152,12 +165,12 @@ export default function PdfViewer({
           title="Previous page"
           disabled={!pdf || currentPage <= 1}
           onClick={() => goToPage(currentPage - 1)}
-          className="h-8 w-8 rounded hover:bg-white/15 disabled:opacity-40"
+          className="h-5 w-5 shrink-0 rounded hover:bg-white/15 disabled:opacity-40"
         >
           ‹
         </button>
-        <span className="min-w-[52px] text-center">
-          {pdf ? `${currentPage} / ${pdf.numPages}` : "— / —"}
+        <span className="min-w-[26px] shrink-0 text-center">
+          {pdf ? `${currentPage}/${pdf.numPages}` : "—/—"}
         </span>
         <button
           type="button"
@@ -165,22 +178,22 @@ export default function PdfViewer({
           title="Next page"
           disabled={!pdf || currentPage >= pdf.numPages}
           onClick={() => goToPage(currentPage + 1)}
-          className="h-8 w-8 rounded hover:bg-white/15 disabled:opacity-40"
+          className="h-5 w-5 shrink-0 rounded hover:bg-white/15 disabled:opacity-40"
         >
           ›
         </button>
-        <span className="mx-1 h-6 border-l border-white/20" />
+        <span className="mx-0.5 h-4 shrink-0 border-l border-white/20" />
         <button
           type="button"
           aria-label="Zoom out"
           title="Zoom out"
           disabled={!pdf || zoom <= 0.5}
           onClick={() => setZoom((value) => Math.max(0.5, value - 0.1))}
-          className="h-8 w-8 rounded text-lg hover:bg-white/15 disabled:opacity-40"
+          className="h-5 w-5 shrink-0 rounded hover:bg-white/15 disabled:opacity-40"
         >
           −
         </button>
-        <span className="min-w-[44px] text-center">
+        <span className="min-w-[26px] shrink-0 text-center">
           {Math.round(zoom * 100)}%
         </span>
         <button
@@ -189,34 +202,40 @@ export default function PdfViewer({
           title="Zoom in"
           disabled={!pdf || zoom >= 3}
           onClick={() => setZoom((value) => Math.min(3, value + 0.1))}
-          className="h-8 w-8 rounded text-lg hover:bg-white/15 disabled:opacity-40"
+          className="h-5 w-5 shrink-0 rounded hover:bg-white/15 disabled:opacity-40"
         >
           +
         </button>
         <button
           type="button"
+          aria-label="Fit width"
+          title="Fit width"
           disabled={!pdf || zoom === 1}
           onClick={() => setZoom(1)}
-          className="h-8 rounded px-2 hover:bg-white/15 disabled:opacity-40"
+          className="h-5 shrink-0 rounded px-1 hover:bg-white/15 disabled:opacity-40"
         >
-          Fit width
+          Fit
         </button>
-        <span className="min-w-2 flex-1" />
+        <span className="min-w-0 flex-1" />
         <button
           type="button"
+          aria-label="Open PDF"
+          title="Open PDF"
           disabled={!bytes}
           onClick={openPdf}
-          className="h-8 rounded px-2 hover:bg-white/15 disabled:opacity-40"
+          className="h-5 w-5 shrink-0 rounded hover:bg-white/15 disabled:opacity-40"
         >
-          Open PDF
+          ↗
         </button>
         <button
           type="button"
+          aria-label="Download PDF"
+          title="Download PDF"
           disabled={!bytes}
           onClick={downloadPdf}
-          className="h-8 rounded px-2 hover:bg-white/15 disabled:opacity-40"
+          className="h-5 w-5 shrink-0 rounded hover:bg-white/15 disabled:opacity-40"
         >
-          Download PDF
+          ↓
         </button>
       </div>
 
@@ -228,7 +247,7 @@ export default function PdfViewer({
           <p className="p-4 text-sm text-red-700" role="alert">
             {error}
           </p>
-        ) : !pdf || width === 0 ? (
+        ) : !pdf || !pdfjs || width === 0 ? (
           <p className="p-4 text-center text-sm text-[#5a6b5e]">
             {bytes ? "Loading PDF preview..." : ""}
           </p>
@@ -242,6 +261,7 @@ export default function PdfViewer({
               <PdfPage
                 key={`${index + 1}-${width}-${zoom}`}
                 document={pdf}
+                pdfjs={pdfjs}
                 pageNumber={index + 1}
                 width={width * zoom}
                 pageRef={(element) => {
@@ -258,29 +278,36 @@ export default function PdfViewer({
 
 function PdfPage({
   document,
+  pdfjs,
   pageNumber,
   width,
   pageRef,
 }: {
   document: PDFDocumentProxy;
+  pdfjs: PdfJsModule;
   pageNumber: number;
   width: number;
   pageRef: (element: HTMLDivElement | null) => void;
 }) {
+  const pageRefLocal = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textLayerRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const pageContainer = pageRefLocal.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const textLayerContainer = textLayerRef.current;
+    if (!pageContainer || !canvas || !textLayerContainer) return;
 
     let cancelled = false;
     let renderTask: RenderTask | null = null;
+    let textLayer: PdfTextLayer | null = null;
     setError(null);
 
     void document
       .getPage(pageNumber)
-      .then((page) => {
+      .then(async (page) => {
         if (cancelled) return;
 
         const baseViewport = page.getViewport({ scale: 1 });
@@ -288,10 +315,15 @@ function PdfPage({
         const viewport = page.getViewport({ scale });
         const outputScale = Math.min(window.devicePixelRatio || 1, 2);
 
+        pageContainer.style.width = `${viewport.width}px`;
+        pageContainer.style.height = `${viewport.height}px`;
         canvas.width = Math.floor(viewport.width * outputScale);
         canvas.height = Math.floor(viewport.height * outputScale);
         canvas.style.width = `${viewport.width}px`;
         canvas.style.height = `${viewport.height}px`;
+        textLayerContainer.style.width = `${viewport.width}px`;
+        textLayerContainer.style.height = `${viewport.height}px`;
+        textLayerContainer.replaceChildren();
 
         const context = canvas.getContext("2d", { alpha: false });
         if (!context) {
@@ -304,7 +336,12 @@ function PdfPage({
           viewport,
           transform: [outputScale, 0, 0, outputScale, 0, 0],
         });
-        return renderTask.promise;
+        textLayer = new pdfjs.TextLayer({
+          textContentSource: page.streamTextContent(),
+          container: textLayerContainer,
+          viewport,
+        });
+        await Promise.all([renderTask.promise, textLayer.render()]);
       })
       .catch((reason: unknown) => {
         if (
@@ -323,21 +360,36 @@ function PdfPage({
     return () => {
       cancelled = true;
       renderTask?.cancel();
+      textLayer?.cancel();
     };
-  }, [document, pageNumber, width]);
+  }, [document, pageNumber, pdfjs, width]);
 
   return (
-    <div ref={pageRef} data-page-number={pageNumber} className="max-w-full">
+    <div
+      ref={(element) => {
+        pageRefLocal.current = element;
+        pageRef(element);
+      }}
+      data-page-number={pageNumber}
+      className="pdf-preview-page"
+    >
       {error ? (
         <p className="text-sm text-red-700" role="alert">
           {error}
         </p>
       ) : (
-        <canvas
-          ref={canvasRef}
-          className="block max-w-full bg-white shadow-md"
-          aria-label={`PDF page ${pageNumber}`}
-        />
+        <>
+          <canvas
+            ref={canvasRef}
+            className="pdf-preview-canvas"
+            aria-label={`PDF page ${pageNumber}`}
+          />
+          <div
+            ref={textLayerRef}
+            className="pdf-preview-text-layer"
+            aria-label={`Selectable text for PDF page ${pageNumber}`}
+          />
+        </>
       )}
     </div>
   );
