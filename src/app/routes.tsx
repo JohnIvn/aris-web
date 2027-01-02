@@ -37,6 +37,7 @@ import Devices from "@/pages/Admin/Devices";
 import ApprovalWorkflow from "@/pages/Admin/ApprovalWorkflow";
 import DocumentFormats from "@/pages/Admin/DocumentFormats";
 import ProfessorAllocation from "@/pages/Admin/ProfessorAllocation/ProfessorAllocation";
+import AcademicTerms from "@/pages/Admin/AcademicTerms";
 
 if (typeof window !== "undefined" && window.location.hash.startsWith("#/")) {
   window.history.replaceState(null, "", window.location.hash.slice(1));
@@ -176,6 +177,7 @@ export const router = createBrowserRouter([
       { path: "curriculum", Component: Curriculum },
       { path: "professor-allocation", Component: ProfessorAllocation },
       { path: "professor-allocation/:professorId", Component: ProfessorAllocation },
+      { path: "academic-terms", Component: AcademicTerms },
       { path: "professors", Component: Professors },
       {
         path: "professors/new",
